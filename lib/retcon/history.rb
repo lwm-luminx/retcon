@@ -76,6 +76,12 @@ module Retcon
         # Whether history says the record exists (created or revived, and not since tombstoned).
         def alive?(record_id) = %w[create revive].include?(lifecycle(record_id)&.op)
 
+        # Whether history says the record was purged by redaction (so it cannot be revived or restored by a revert).
+        def purged?(record_id)
+          life = lifecycle(record_id)
+          !life.nil? && life.op == 'tombstone' && life.redacted?
+        end
+
         # The record as history says it is: { 'exists' => bool, 'seq' => newest seq, 'attributes' => {...} }, or nil
         # when history has never seen it.
         def state(record_id)
@@ -90,7 +96,7 @@ module Retcon
 
         # The newest tombstone whose snapshot contains these attributes (for reviving an edge by its triple).
         def tombstone_matching(attributes)
-          applied.where(op: 'tombstone').where('value @> ?', Value.dump(attributes).to_json)
+          applied.where(op: 'tombstone', redacted_by_id: nil).where('value @> ?', Value.dump(attributes).to_json)
                  .order(seq: :desc, id: :desc).first
         end
       end

@@ -17,7 +17,10 @@ module Retcon
 
     @retcon_conflicts: untyped
 
+    @retcon_purging: bool?
+
     extend ActiveSupport::Concern
+    include Projection::Computed
 
     # Wraps whole saves and destroys, so autosaved and dependent records join the same changeset.
     module Grouping
@@ -31,6 +34,9 @@ module Retcon
 
     # Whether the live row's versioned fields differ from what Retcon last wrote (a write outside Retcon).
     def retcon_drifted?: () -> untyped
+
+    # Deletes this record and redacts (or deletes) its entire history, tombstones, shred keys and incident edges.
+    def retcon_purge!: (reason: String, ?actor: actorish?, ?history: (Symbol | String)?, ?destroy: bool) -> Changeset?
 
     def retcon_base: () -> untyped
 

@@ -65,9 +65,15 @@ module Retcon
       result = nil
       ActiveRecord::Base.transaction(requires_new: true) do
         state[:open] = opened
+        state[:pending_changesets] = []
+        state[:live_instances] = {}
         result = yield
+        Projection.sync_changesets!([*state[:pending_changesets], opened.created])
       ensure
         state[:open] = nil
+        state[:pending_changesets] = nil
+        state[:live_instances] = nil
+        state[:captured_purge] = nil
       end
       [result, opened.created]
     end

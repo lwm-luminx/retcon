@@ -128,6 +128,7 @@ module Retcon
         changeset.update!(state: 'applied', committer:, applied_seq: seq, applied_at: Time.current,
                           decided_at: Time.current)
         plan.each { |step| apply_step(changeset, step, seq) }
+        Projection.sync_changeset!(changeset)
         changeset.update!(metadata: changeset.metadata.merge('skipped' => conflicts.map(&:to_h))) if conflicts.any?
         Retcon.instrument(:changeset_applied, changeset:)
         { changeset:, conflicts: }
@@ -137,11 +138,8 @@ module Retcon
     # What applying does to each record: [{model:, record_id:, rows:, conflicts:}].
     def plan(changeset)
       changeset.versions.group_by { |v| [v.live_model, v.record_id] }.map do |(model, record_id), rows|
+        heads = prepare_record(model, record_id)
         rows.sort_by!(&:id)
-        if model.unscoped.exists?(model.primary_key => record_id)
-          Drift.lock_and_catch_up(model.unscoped.find(record_id))
-        end
-        heads = model.retcon_history.heads(record_id)
         conflicts = []
         merged = {}
         rows.each do |v|
@@ -160,6 +158,13 @@ module Retcon
         end
         { model:, record_id:, rows:, conflicts:, heads:, merged: }
       end
+    end
+
+    def prepare_record(model, record_id)
+      raise InvalidState, "#{model.name} #{record_id} was redacted" if model.retcon_history.purged?(record_id)
+
+      Drift.lock_and_catch_up(model.unscoped.find(record_id)) if model.unscoped.exists?(model.primary_key => record_id)
+      model.retcon_history.heads(record_id)
     end
 
     # The value a field merges to instead of conflicting, per its merge strategy (nil: it conflicts). :set_union keeps

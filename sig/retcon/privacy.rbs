@@ -1,12 +1,18 @@
 module Retcon
-  # Personal data declared in models; backups, retention, shredding and notices read the declarations.
+  # Personal data, non-durable sidecars, Right to be Forgotten rules, and backup policies declared in models.
   # See lib/retcon/privacy.rb and docs/12-privacy.md.
   module Privacy
-    # owner: :itself, a method name, a proc returning a record or [type, id], or a record. scope: a method name or proc.
-    type shred_spec = { owner: Symbol | String | ^() -> Shred::owner | Shred::owner, scope: (Symbol | String | ^() -> _ToS?)? }
+    type shred_spec = { owner: Symbol | String | ^() -> Shred::owner | Shred::owner, ?scope: (Symbol | String | ^() -> _ToS?)?, ?purpose: (Symbol | String)? }
     type retention = ActiveSupport::Duration | String | nil
+    type backup_mode = bool | Symbol
+    type erase_mode = :nullify | :sentinel | :shred | :sidecar | :none
+    type subject_action = :delete | :destroy | :purge | :nullify | :sentinel | :scrub | :shred | :keep | :custom
+    type scope_spec = Symbol | String | ^(untyped) -> untyped | nil
 
     DEFAULT_KINDS: Array[Symbol]
+    BACKUP_MODES: Array[backup_mode]
+    ERASE_MODES: Array[Symbol]
+    SUBJECT_ACTIONS: Array[Symbol]
 
     class Entry
       attr_reader model: singleton(ActiveRecord::Base)
@@ -16,17 +22,202 @@ module Retcon
       attr_reader retain: retention
       attr_reader from: Symbol
       attr_reader expire: :field | :row
+      attr_reader erase: erase_mode
+      attr_reader sentinel: untyped
+      attr_reader sidecar: String?
       attr_reader note: String?
 
       def initialize: (model: singleton(ActiveRecord::Base), field: String, kind: Symbol, shred: shred_spec?,
-                       retain: retention, from: Symbol, expire: :field | :row, note: String?) -> void
+                       retain: retention, from: Symbol, expire: :field | :row, erase: erase_mode, sentinel: untyped,
+                       sidecar: String?, note: String?) -> void
       def table: () -> String
       def name: () -> String
       def shredded?: () -> bool
+      def sidecar?: () -> bool
       def swept?: () -> bool
       def backup?: () -> bool
+      def backup_mode: () -> backup_mode
       def to_h: () -> Hash[Symbol, untyped]
     end
+
+    class SubjectRule
+      attr_reader model: singleton(ActiveRecord::Base)
+      attr_reader column: String
+      attr_reader polymorphic: String?
+      attr_reader subject: String?
+      attr_reader action: subject_action
+      attr_reader scoped: subject_action
+      attr_reader scope: scope_spec
+      attr_reader remedy: untyped
+      attr_reader history: Redaction::history_mode?
+      attr_reader shred_scope: untyped
+      attr_reader before: untyped
+      attr_reader handler: untyped
+      attr_reader note: String?
+
+      def initialize: (model: singleton(ActiveRecord::Base), column: String, polymorphic: String?, subject: String?,
+                       action: subject_action, scoped: subject_action, scope: scope_spec, remedy: untyped,
+                       history: Redaction::history_mode?, shred_scope: untyped, before: untyped, handler: untyped,
+                       note: String?) -> void
+      def table: () -> String
+      def name: () -> String
+      def action_for: (bool scoped_call) -> subject_action
+      def erases?: () -> bool
+      def erases_plaintext?: () -> bool
+      def to_h: () -> Hash[Symbol, untyped]
+    end
+
+    class BackupExclusion
+      attr_reader table: String
+      attr_reader source: Symbol | String | nil
+      attr_reader note: String?
+
+      def initialize: (table: String, source: Symbol | String | nil, note: String?) -> void
+    end
+
+    class BackupExposure
+      attr_reader table: String
+      attr_reader kind: Symbol
+      attr_reader fields: Array[String]
+      attr_reader reason: String
+
+      def initialize: (table: String, kind: Symbol, fields: Array[String], reason: String) -> void
+    end
+
+    class ForgetResult
+      attr_reader subject_type: String
+      attr_reader subject_id: String
+      attr_reader scope: String?
+      attr_reader deleted: Hash[String, Integer]
+      attr_reader nullified: Hash[String, Integer]
+      attr_reader scrubbed: Hash[String, Integer]
+      attr_reader custom: Hash[String, Integer]
+      attr_reader shredded_keys: Integer
+      attr_reader changeset: Changeset?
+      attr_reader authored: untyped
+      attr_reader subject_deleted: bool
+
+      def initialize: (subject_type: String, subject_id: String, scope: String?, deleted: Hash[String, Integer],
+                       nullified: Hash[String, Integer], scrubbed: Hash[String, Integer], custom: Hash[String, Integer],
+                       shredded_keys: Integer, changeset: Changeset?, authored: untyped, subject_deleted: bool) -> void
+    end
+
+    module Backups
+      @extra_backup_exclusions: Hash[String, String?]
+
+      def extra_backup_exclusions: () -> Hash[String, String?]
+      def exclude_from_backup: (*(Symbol | String | Array[Symbol | String]) tables, ?note: String?) -> Array[String]
+      def reset_backup_exclusions!: () -> Hash[String, String?]
+      def backup_exclusions: () -> Array[BackupExclusion]
+      def backup_excluded_tables: () -> Array[String]
+      def pg_dump_exclusions: (?schema: String) -> Array[String]
+      def backup_audit: (?include_actors: bool) -> Array[BackupExposure]
+
+      private
+
+      def collect_projection_exclusions: (singleton(ActiveRecord::Base) proj, untyped add) -> void
+      def projection_backup_exposure: (singleton(ActiveRecord::Base) proj, Array[String] excluded) -> BackupExposure?
+      def collect_model_exclusions: (singleton(ActiveRecord::Base) model, untyped add) -> void
+      def model_backup_exposures: (singleton(ActiveRecord::Base) model, Array[String] excluded) -> Array[BackupExposure]
+      def live_backup_exposures: (singleton(ActiveRecord::Base) model, Array[String] excluded, Array[String] unshredded, Array[String] erasable) -> Array[BackupExposure]
+    end
+
+    module Sidecar : ActiveRecord::Base
+      extend ActiveSupport::Concern
+
+      module Registry
+      end
+
+      module ClassMethods
+        def privacy_sidecars: () -> Hash[String, singleton(ActiveRecord::Base)]
+        def privacy_sidecars=: (Hash[String, singleton(ActiveRecord::Base)]) -> Hash[String, singleton(ActiveRecord::Base)]
+        def sidecar_data: (*Symbol | String fields, kind: Symbol | String, ?table: (Symbol | String)?, ?retain: retention,
+                           ?from: Symbol, ?expire: Symbol, ?note: String?) -> Hash[String, Entry]
+        def privacy_sidecar_tables: () -> Array[String]
+        def privacy_sidecar_class: (?(Symbol | String) sidecar_table) -> singleton(ActiveRecord::Base)
+        def sidecar_fields: (?(Symbol | String)? sidecar_table) -> Array[String]
+        def sidecar_preload: [R] (Array[R] records) -> Array[R]
+        def delete_sidecar_rows: (Array[untyped] ids) -> Integer
+
+        private
+
+        def validate_sidecar_options!: (Array[Symbol | String] fields, kind: Symbol | String, expire: Symbol) -> Symbol
+        def ensure_sidecar_class: (String sidecar_table) -> singleton(ActiveRecord::Base)
+        def define_sidecar_accessors: (String sidecar_table, String field) -> Symbol
+      end
+
+      @retcon_sidecar_pending: Hash[String, Hash[String, untyped]]?
+      @retcon_sidecar_cache: Hash[String, ActiveRecord::Base?]?
+
+      def wipe_sidecar!: () -> Integer
+      def retcon_sidecar_reset: () -> nil
+      def retcon_sidecar_cache_set: (String sidecar_table, ActiveRecord::Base? row) -> ActiveRecord::Base?
+      def retcon_sidecar_row: (String sidecar_table) -> ActiveRecord::Base?
+      def retcon_sidecar_read: (String sidecar_table, String field) -> untyped
+      def retcon_sidecar_write: (String sidecar_table, String field, untyped value) -> untyped
+      def retcon_sidecar_flush: () -> void
+      def flush_one_sidecar: (String sidecar_table, Hash[String, untyped] changes) -> void
+      def upsert_sidecar_row: (singleton(ActiveRecord::Base) klass, String sidecar_table, ActiveRecord::Base? existing, Hash[String, untyped] merged) -> ActiveRecord::Base?
+      def retcon_sidecar_destroy: () -> nil
+    end
+
+    module Scrub
+      def crypto_wipe!: (Shred::owner owner, ?scope: _ToS | :all | nil, ?purpose: _ToS?) -> Integer
+      def crypto_wipe_records!: (singleton(ActiveRecord::Base) model, Array[untyped] ids, ?scope: _ToS | :all | nil) -> Integer
+      def scrub_record!: (ActiveRecord::Base record, actor: actorish?, ?reason: String) -> Changeset?
+      def scrub_records!: (untyped targets, actor: actorish?, ?reason: String, ?model: singleton(ActiveRecord::Base)?, ?scope: _ToS?) -> Changeset?
+
+      private
+
+      def declared_purposes: () -> Array[Symbol]
+      def collect_record_blobs: (singleton(ActiveRecord::Base) model, Array[untyped] ids, Array[String] fields) -> Array[String]
+      def shred_owned_record_keys: (singleton(ActiveRecord::Base) model, Array[untyped] ids, scope: _ToS | :all | nil) -> Integer
+      def filter_record_key_scopes: (untyped keys, _ToS? scope) -> untyped
+      def resolve_scrub_targets: (untyped targets, singleton(ActiveRecord::Base)? model) -> [singleton(ActiveRecord::Base)?, Array[untyped]]
+      def apply_field_scrubs: (singleton(ActiveRecord::Base) model, Array[untyped] ids, Changeset? changeset, scope: _ToS | :all | nil) -> void
+      def finalize_scrub_changeset: (Changeset changeset, reason: String, model: singleton(ActiveRecord::Base), ids: Array[untyped]) -> void
+    end
+
+    module Forget
+      AUTHORED_MODES: Array[Symbol]
+      INTERNAL_TABLES: Array[String]
+
+      def subject_rules: (?subject: (singleton(ActiveRecord::Base) | Symbol | String)?) -> Array[SubjectRule]
+      def forget!: (Shred::owner subject, actor: actorish?, ?reason: String, ?scope: _ToS?, ?authored: (Symbol | String)?, ?delete_subject: bool, ?history: (Symbol | String)?) -> ForgetResult
+      def unaccounted_subject_columns: (?(singleton(ActiveRecord::Base) | Symbol | String) target_table, ?subject: (singleton(ActiveRecord::Base) | Symbol | String)?) -> Array[[String, String]]
+      def verify_subject_coverage!: (?(singleton(ActiveRecord::Base) | Symbol | String) target_table, ?subject: (singleton(ActiveRecord::Base) | Symbol | String)?) -> true
+
+      private
+
+      def ignored_subject_audit_tables: () -> Array[String]
+      def resolve_subject_name: (untyped target_table, String table_name, untyped subject) -> String
+      def execute_forget: (subject: Shred::owner, subject_type: String, subject_id: String, actor: actorish?, reason: String, scope: _ToS?, authored_mode: Symbol, delete_subject: bool, history: (Symbol | String)?) -> ForgetResult
+      def apply_subject_rules: (subject: Shred::owner, subject_type: String, subject_id: String, actor: actorish?, reason: String, scope: _ToS?, history: (Symbol | String)?, counts: Hash[Symbol, untyped]) -> void
+      def apply_one_rule: (SubjectRule rule, subject: Shred::owner, subject_type: String, subject_id: String, actor: actorish?, reason: String, scope: _ToS?, history: (Symbol | String)?, counts: Hash[Symbol, untyped]) -> void
+      def dispatch_rule_action: (Symbol act, SubjectRule rule, untyped rel, subject: Shred::owner, subject_type: String, cast_id: untyped, scope: _ToS?, actor: actorish?, reason: String, history: (Symbol | String)?, counts: Hash[Symbol, untyped]) -> void
+      def scrub_rule_rows: (SubjectRule rule, untyped rel, actor: actorish?, reason: String, scope: _ToS?, counts: Hash[Symbol, untyped]) -> void
+      def shred_rule_rows: (SubjectRule rule, untyped rel, String subject_type, untyped cast_id, _ToS? scope, counts: Hash[Symbol, untyped]) -> void
+      def erase_rule_rows: (SubjectRule rule, untyped rel, String subject_type, untyped cast_id, _ToS? scope, actor: actorish?, reason: String, history: (Symbol | String)?, destroy: bool, counts: Hash[Symbol, untyped]) -> void
+      def nullify_rule_rows: (SubjectRule rule, untyped rel, String subject_type, untyped cast_id, _ToS? scope, counts: Hash[Symbol, untyped]) -> void
+      def match_live_rows: (SubjectRule rule, String subject_type, untyped cast_id, _ToS? scope) -> untyped
+      def tombstoned_rule_ids: (SubjectRule rule, String subject_type, untyped cast_id, _ToS? scope) -> Array[untyped]
+      def history_field_rule_ids: (SubjectRule rule, String subject_type, untyped cast_id, _ToS? scope) -> Array[untyped]
+      def filter_history_set_ids: (SubjectRule rule, String subject_type, _ToS? scope, untyped set_scope) -> Array[untyped]
+      def tombstone_pattern: (SubjectRule rule, String subject_type, untyped cast_id, _ToS? scope) -> Hash[String, untyped]?
+      def scope_filterable_in_history?: (SubjectRule rule) -> bool
+      def extra_shred_scopes: (String subject_type, _ToS scope) -> Array[String]
+      def purge_subject_record?: (Shred::owner subject, String subject_type, String subject_id, actor: actorish?, reason: String, history: (Symbol | String)?) -> bool
+      def find_subject_record: (String subject_type, String subject_id) -> ActiveRecord::Base?
+      def finalize_forget_changeset: (reason: String, subject_type: String, scope: _ToS?, counts: Hash[Symbol, untyped]) -> void
+      def apply_authored_policy: (String subject_type, String subject_id, actor: actorish?, reason: String, scope: _ToS?, mode: Symbol) -> untyped
+      def pseudonymize_actors: (Array[Actor] actors, by: actorish?, reason: String) -> Changeset?
+      def sorted_privacy_models: () -> Array[singleton(ActiveRecord::Base)]
+      def fk_dependencies: (Hash[String, singleton(ActiveRecord::Base)] by_table) -> Hash[String, Array[String]]
+    end
+
+    extend Backups
+    extend Scrub
+    extend Forget
 
     self.@kinds: Array[Symbol]
     self.@models: Hash[String, singleton(ActiveRecord::Base)]
@@ -34,31 +225,48 @@ module Retcon
     def self.kinds: () -> Array[Symbol]
     def self.models: () -> Hash[String, singleton(ActiveRecord::Base)]
     def self.catalog: (?kind: (Symbol | String)?) -> Array[Entry]
-    def self.backup_excluded_tables: () -> Array[String]
-    def self.pg_dump_exclusions: (?schema: String) -> Array[String]
     def self.sweep!: (?now: Time | ActiveSupport::TimeWithZone) -> Hash[String, Integer]
     def self.report: (?kind: (Symbol | String)?) -> String
 
-    # Included in an Active Record model: personal_data and data_policy as class methods.
     module Model : ActiveRecord::Base
       extend ActiveSupport::Concern
+      include Sidecar
 
       module ClassMethods
+        include Sidecar::ClassMethods
+
         def privacy_entries: () -> Hash[String, Entry]
         def privacy_entries=: (Hash[String, Entry]) -> Hash[String, Entry]
-        def privacy_backup: () -> bool
-        def privacy_backup=: (bool) -> bool
+        def privacy_subjects: () -> Array[SubjectRule]
+        def privacy_subjects=: (Array[SubjectRule]) -> Array[SubjectRule]
+        def privacy_backup: () -> backup_mode
+        def privacy_backup=: (backup_mode) -> backup_mode
+        def privacy_purge_history: () -> Redaction::history_mode
+        def privacy_purge_history=: (Redaction::history_mode) -> Redaction::history_mode
+        def privacy_allow_unshredded_backup: () -> bool
+        def privacy_allow_unshredded_backup=: (bool) -> bool
         def privacy_table_note: () -> String?
         def privacy_table_note=: (String?) -> String?
-        def data_policy: (?backup: bool, ?note: String?) -> String?
+        def data_policy: (?backup: backup_mode, ?purge_history: Symbol | String, ?allow_unshredded_backup: bool, ?note: String?) -> String?
         def personal_data: (*Symbol | String fields, kind: Symbol | String, ?shred: shred_spec?, ?retain: retention,
-                            ?from: Symbol, ?expire: :field | :row, ?note: String?) -> Hash[String, Entry]
+                            ?from: Symbol, ?expire: Symbol, ?erase: (Symbol | String)?, ?sentinel: untyped,
+                            ?note: String?) -> Hash[String, Entry]
+        def data_subject: (*Symbol | String targets, action: Symbol | String, ?subject: (singleton(ActiveRecord::Base) | Symbol | String)?,
+                           ?scope: scope_spec, ?scoped: (Symbol | String)?, ?polymorphic: (Symbol | String)?,
+                           ?remedy: untyped, ?sentinel: untyped, ?history: (Symbol | String)?, ?shred_scope: untyped,
+                           ?before: untyped, ?handler: untyped, ?note: String?) -> Array[SubjectRule]
         def shredded_fields: () -> Array[String]
         def shred_preload: [R] (Array[R] records) -> Array[R]
         def shred_backfill!: (?batch_size: Integer) -> Integer
 
         private
 
+        def validate_kind_and_expire!: (Symbol | String kind, Symbol expire) -> Symbol
+        def resolve_field_erase: (String field, shred: shred_spec?, expire: Symbol, erase: (Symbol | String)?, sentinel: untyped) -> erase_mode
+        def default_field_erase: (String field, shred: shred_spec?, sentinel: untyped) -> erase_mode
+        def validate_subject_options!: (Array[Symbol | String] targets, action: Symbol | String, scoped: (Symbol | String)?, scope: scope_spec, history: (Symbol | String)?, handler: untyped, remedy: untyped) -> [subject_action, subject_action, Redaction::history_mode?]
+        def resolve_subject_target: (Symbol | String target, subject: (singleton(ActiveRecord::Base) | Symbol | String)?, polymorphic: (Symbol | String)?) -> [String, String?, String?]
+        def resolve_belongs_to_target: (untyped ref, subject: (singleton(ActiveRecord::Base) | Symbol | String)?, polymorphic: (Symbol | String)?) -> [String, String?, String?]
         def define_shred_accessors: (String field) -> Symbol
       end
 
@@ -67,12 +275,15 @@ module Retcon
       def reload: (*untyped) -> self
       def plain_attributes: () -> Hash[String, untyped]
       def shred!: () -> Integer
+      def retcon_purge!: (reason: String, ?actor: actorish?, ?history: (Symbol | String)?, ?destroy: bool) -> Changeset?
+      def privacy_scrub!: (?reason: String, ?actor: actorish?) -> Changeset?
 
       private
 
       def retcon_context: (String field) -> String
       def retcon_shred_encrypt: () -> void
       def retcon_shred_resolve: (untyped spec) -> untyped
+      def assign_shred_id: () -> untyped
       def retcon_shred_own_key: () -> Integer?
     end
   end

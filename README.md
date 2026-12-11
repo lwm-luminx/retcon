@@ -33,6 +33,10 @@ Retcon::Redaction.field(venue, :phone, actor: staff, reason: 'privacy')  # scrub
   each in a changeset with an actor, a base version and a place in one global order.
 - **Live tables stay fast.** They are a projection of history, written in the same transaction, so reads don't
   change and any live row can be rebuilt from history.
+- **Declarative persisted projections and computed columns.** Build proactive read-model tables
+  (`Retcon::Projection::Model`, synchronous in the same transaction or `:deferred` via `applied_seq` cursors, single or
+  composite keys, `rebuild!` and `verify`) and computed columns directly on versioned models (`computed`), kept in sync
+  across edits, proposals, reverts, redactions and Right to be Forgotten.
 - **Changesets group changes.** A direct edit is an applied changeset; a proposal is an unapplied one, reviewed before
   it applies, like a pull request. A policy you write decides who commits and who proposes.
 - **Field-level conflicts.** A stale edit or proposal conflicts only on fields someone else changed since its base.
@@ -42,11 +46,16 @@ Retcon::Redaction.field(venue, :phone, actor: staff, reason: 'privacy')  # scrub
   Reverts are changesets too, so they can be undone.
 - **Drift is caught.** Writes made outside retcon (`update_all`, SQL, the console) are found by a trigger and recorded
   before anything builds on them.
-- **Redaction.** Scrub a value from every version, pseudonymize an editor, or run a deletion request. Salted
-  commitments keep history verifiable after the value is gone.
-- **Privacy metadata and crypto-shredding.** Declare each field's kind of personal data, retention and backup rule
-  next to the model; shredded fields are encrypted under their owner's key, and deleting the key makes every copy
-  unreadable, backups and history included.
+- **Redaction and full record deletion.** Scrub a value, `NULL` a column (`Redaction.nullify`), replace a `NOT NULL` or
+  `UNIQUE` column with a static or dynamic sentinel (`Redaction.sentinel`), purge a record and its entire history,
+  tombstones, sidecars, edges and shred keys (`Redaction.record` / `#retcon_purge!`), pseudonymize an editor, or erase
+  authored edits. Salted commitments keep history verifiable after values are gone.
+- **Privacy metadata, sidecars, Right to be Forgotten and crypto-shredding.** Declare each field's kind, retention and
+  in-place wipe rule (`:nullify`, `:sentinel`, `:shred`), isolate non-durable columns in backup-excluded sidecar tables
+  (`create_retcon_sidecar`, `sidecar_data`), declare `data_subject` rules for scoped and global `Privacy.forget!`
+  (verified against database foreign keys), audit backup exclusions (`data_policy backup: false | :live_only`,
+  `Privacy.exclude_from_backup`, `Privacy.backup_audit`), and crypto-wipe scoped or purpose-prefixed keys
+  (`Privacy.crypto_wipe!`).
 - **Edges.** Graph edges (subject, predicate, object) are versioned rows that revive by triple, and removed edges
   leave the live table, so [graph_query](https://github.com/lwm-luminx/graph_query) walks only live ones.
 

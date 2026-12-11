@@ -29,7 +29,10 @@ module Retcon
       def self.lifecycle: (untyped record_id) -> untyped
 
       # Whether history says the record exists (created or revived, and not since tombstoned).
-      def self.alive?: (untyped record_id) -> untyped
+      def self.alive?: (untyped record_id) -> bool
+
+      # Whether history says the record was purged by redaction.
+      def self.purged?: (untyped record_id) -> bool
 
       # The record as history says it is: { 'exists' => bool, 'seq' => newest seq, 'attributes' => {...} }, or nil
       # when history has never seen it.
