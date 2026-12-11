@@ -914,6 +914,15 @@ module Retcon
     sig { params(key: T.nilable(::String)).returns(T.nilable(::String)) }
     def self.key_encryption_key=(key); end
 
+    sig { returns(T::Array[::String]) }
+    def self.previous_key_encryption_keys; end
+
+    sig { params(keys: T.nilable(T.any(T::Array[::String], ::String))).returns(T::Array[::String]) }
+    def self.previous_key_encryption_keys=(keys); end
+
+    sig { params(batch_size: ::Integer).returns(T.untyped) }
+    def self.rewrap!(batch_size: T.unsafe(nil)); end
+
     sig { params(owner: ::Retcon::Shred::Owner, scope: T.untyped, create: T::Boolean).returns(T.nilable(::Retcon::Shred::Key)) }
     def self.key_for(owner, scope: T.unsafe(nil), create: T.unsafe(nil)); end
 
@@ -952,6 +961,12 @@ module Retcon
 
     sig { returns(T::Hash[::String, T.nilable(::String)]) }
     def self.keyring; end
+
+    sig { params(secret: ::String).returns(T::Boolean) }
+    def self.current?(secret); end
+
+    sig { params(secret: ::String, kek: ::String).returns(::String) }
+    def self.unwrap_with(secret, kek); end
 
     sig { params(key_id: ::String, context: ::String).returns(::String) }
     def self.aad(key_id, context); end

@@ -56,7 +56,8 @@
 ## Retcon::Shred
 
 `key_for(owner, scope: nil, create: true)`, `shred(owner, scope: :all)`, `encrypt(value, key, context:)`,
-`decrypt(blob, context:)`, `shredded?(blob)`, `preload(blobs)`, `cached { }`, `key_encryption_key=`.
+`decrypt(blob, context:)`, `shredded?(blob)`, `preload(blobs)`, `cached { }`, `key_encryption_key=`,
+`previous_key_encryption_keys=`, `rewrap!(batch_size: 500)`.
 
 ## Retcon::Schema (migrations)
 

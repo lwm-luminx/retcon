@@ -49,6 +49,35 @@ RSpec.describe 'Privacy and crypto-shredding' do
       described_class.key_encryption_key = nil
     end
 
+    it 'keeps keys readable across a key encryption key rotation and rewraps them' do
+      old_kek = SecureRandom.random_bytes(32)
+      described_class.key_encryption_key = old_kek
+      blob = described_class.encrypt('x', described_class.key_for(%w[User 6]), context: 'c')
+      described_class::Key.insert_all([{ owner_type: 'User', owner_id: '7', secret: described_class.wrap('k' * 32) }])
+      described_class.key_encryption_key = SecureRandom.random_bytes(32)
+      described_class.previous_key_encryption_keys = [old_kek]
+      expect(described_class.decrypt(blob, context: 'c')).to eq('x')
+      expect(described_class.rewrap!).to eq(rewrapped: 2, unreadable: 0)
+      described_class.previous_key_encryption_keys = []
+      expect(described_class.decrypt(blob, context: 'c')).to eq('x')
+      expect(described_class.rewrap!).to eq(rewrapped: 0, unreadable: 0)
+    ensure
+      described_class.key_encryption_key = nil
+      described_class.previous_key_encryption_keys = []
+    end
+
+    it 'counts keys no known key encryption key opens' do
+      described_class.key_encryption_key = SecureRandom.random_bytes(32)
+      described_class.key_for(%w[User 8])
+      described_class.key_encryption_key = SecureRandom.random_bytes(32)
+      expect(described_class.rewrap!).to eq(rewrapped: 0, unreadable: 1)
+      expect { described_class.previous_key_encryption_keys = ['short'] }.to raise_error(ArgumentError)
+      described_class.key_encryption_key = nil
+      expect { described_class.rewrap! }.to raise_error(Retcon::Error)
+    ensure
+      described_class.key_encryption_key = nil
+    end
+
     it 'reads each key once inside a cached block' do
       blobs = Array.new(3) { |i| described_class.encrypt(i, described_class.key_for(['User', i]), context: 'c') }
       queries = 0
@@ -72,6 +101,9 @@ RSpec.describe 'Privacy and crypto-shredding' do
       expect(note.reload.body).to eq('panic attack at the bar')
       expect(Retcon::Shred::Key.where(owner_type: 'Note', owner_id: note.id).count).to eq(1)
       copy = raw(note, :body)
+      note.shred!
+      note.update!(body: nil, summary: nil)
+      expect(Retcon::Shred::Key.where(owner_type: 'Note', owner_id: note.id)).to be_empty
       note.destroy!
       expect(Retcon::Shred.decrypt(copy, context: 'notes.body')).to be_nil
     end
