@@ -17,6 +17,7 @@ Gem::Specification.new do |spec|
   spec.require_paths = ['lib']
   spec.metadata['rubygems_mfa_required'] = 'true'
   spec.homepage = 'https://github.com/lwm-luminx/retcon'
+  spec.metadata['homepage_uri'] = 'https://lwm-luminx.github.io/retcon/'
   spec.metadata['source_code_uri'] = 'https://github.com/lwm-luminx/retcon'
   spec.metadata['changelog_uri'] = 'https://github.com/lwm-luminx/retcon/blob/main/CHANGELOG.md'
   spec.metadata['documentation_uri'] = 'https://lwm-luminx.github.io/retcon/'
