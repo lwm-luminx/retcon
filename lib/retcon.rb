@@ -69,10 +69,12 @@ module Retcon
   autoload :History, 'retcon/history'
   autoload :Model, 'retcon/model'
   autoload :Projection, 'retcon/projection'
+  autoload :Privacy, 'retcon/privacy'
   autoload :Proposal, 'retcon/proposal'
   autoload :Redaction, 'retcon/redaction'
   autoload :Revert, 'retcon/revert'
   autoload :Schema, 'retcon/schema'
+  autoload :Shred, 'retcon/shred'
   autoload :Value, 'retcon/value'
 
   # Columns Retcon keeps on every versioned live table.
