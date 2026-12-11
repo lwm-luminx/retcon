@@ -15,8 +15,8 @@
 #
 # See README.md and docs/.
 module Retcon
-  # Anything an actor can be resolved from: an Actor, or any record (a User, a device).
-  type actorish = Actor | ActiveRecord::Base
+  # Anything an actor can be resolved from: an Actor, any record (a User, a device), or a system name.
+  type actorish = Actor | ActiveRecord::Base | String | Symbol
   # Decides whether an edit commits, becomes a proposal or is refused.
   type policy = ^(Actor actor, ActiveRecord::Base record, Hash[String, [untyped, untyped]] changes) -> (:commit | :propose | :deny)
 

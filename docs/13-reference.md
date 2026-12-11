@@ -34,8 +34,11 @@
 
 ## Retcon::Redaction
 
-`field(record, field, actor:, reason:, value: KEEP, remedy: nil)`, `editor(actor, by:, reason:)`,
-`erase(actor, by:, reason:)`.
+`field(record, field, actor:, reason:, value: KEEP, remedy: nil)`,
+`record(record, actor:, reason:, history: nil, destroy: false)`,
+`records(targets, actor:, reason:, model: nil, history: nil, destroy: false)`,
+`editor(actor, by:, reason:)`, `erase(actor, by:, reason:, scope: nil)`, and `#retcon_purge!` on versioned or privacy
+models.
 
 ## Retcon::Bulk
 
@@ -48,10 +51,16 @@
 
 ## Retcon::Privacy
 
-`personal_data(*fields, kind:, shred: nil, retain: nil, from: :created_at, expire: :field, note: nil)` and
-`data_policy(backup: true, note: nil)` in a model that includes `Retcon::Privacy::Model`; `Model.shred_preload(records)`,
-`Model.shred_backfill!`, `#shred!`, `#plain_attributes`. `Privacy.catalog(kind: nil)`, `Privacy.backup_excluded_tables`,
-`Privacy.pg_dump_exclusions(schema: 'public')`, `Privacy.sweep!(now:)`, `Privacy.report(kind: nil)`, `Privacy.kinds`.
+`personal_data(*fields, kind:, shred: nil, retain: nil, from: :created_at, expire: :field, note: nil)`,
+`data_subject(*targets, action:, subject: nil, scope: nil, scoped: nil, polymorphic: nil, remedy: nil, history: nil, shred_scope: nil, before: nil, handler: nil, note: nil)`
+and `data_policy(backup: true, purge_history: :redact, allow_unshredded_backup: false, note: nil)` in a model that
+includes `Retcon::Privacy::Model`; `Model.shred_preload(records)`, `Model.shred_backfill!`, `#shred!`,
+`#retcon_purge!`, `#plain_attributes`. `Privacy.forget!(subject, actor:, reason:, scope: nil, authored: nil, delete_subject: false, history: nil)`,
+`Privacy.subject_rules(subject: nil)`, `Privacy.unaccounted_subject_columns(target_table, subject: nil)`,
+`Privacy.verify_subject_coverage!(target_table, subject: nil)`, `Privacy.catalog(kind: nil)`,
+`Privacy.exclude_from_backup(*tables, note: nil)`, `Privacy.backup_exclusions`, `Privacy.backup_excluded_tables`,
+`Privacy.pg_dump_exclusions(schema: 'public')`, `Privacy.backup_audit(include_actors: true)`, `Privacy.sweep!(now:)`,
+`Privacy.report(kind: nil)`, `Privacy.kinds`.
 
 ## Retcon::Shred
 

@@ -50,6 +50,8 @@ module Retcon
     # What applying does to each record: [{model:, record_id:, rows:, conflicts:}].
     def self?.plan: (untyped changeset) -> untyped
 
+    def self?.prepare_record: (untyped model, untyped record_id) -> untyped
+
     # The value a field merges to instead of conflicting, per its merge strategy (nil: it conflicts). :set_union keeps
     # every element either side has, so two people tagging a venue both get their tags.
     def self?.merge_value: (untyped model, untyped field, untyped current, untyped proposed) -> (nil | untyped)

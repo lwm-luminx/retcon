@@ -46,6 +46,8 @@ module Retcon
       history = model.retcon_history
       tomb = history.applied.where(record_id:, op: 'tombstone').order(seq: :desc, id: :desc).first or
         raise Error, "#{model.name} #{record_id} was never tombstoned"
+      raise Error, "#{model.name} #{record_id} was redacted and can't be revived" if tomb.redacted?
+
       attributes = (tomb.value || {}).merge(history.heads(record_id).transform_values(&:value))
       Projection.insert(model, record_id, attributes, seq: changeset.applied_seq)
       history.write(changeset, [{ record_id:, op: 'revive', field: nil, value: nil, base_seq: tomb.seq }],
@@ -62,6 +64,8 @@ module Retcon
 
     def revert_record(model, record_id, review_rows)
       history = model.retcon_history
+      return if history.purged?(record_id)
+
       changeset = Context.open.changeset
       rows = history.applied.where(record_id:).order(:seq, :id).to_a
       life = rows.select { |r| History::LIFECYCLE.include?(r.op) }.last

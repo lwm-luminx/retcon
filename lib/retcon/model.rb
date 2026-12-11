@@ -105,6 +105,11 @@ module Retcon
       row.nil? || row[0] || row[1] != Projection.digest(self.class.unscoped.find(id))
     end
 
+    # Deletes this record and redacts (or deletes) its entire history, tombstones, shred keys and incident edges.
+    def retcon_purge!(reason:, actor: Retcon.actor, history: nil, destroy: false)
+      Redaction.record(self, actor:, reason:, history:, destroy:)
+    end
+
     def retcon_base = @retcon_base
 
     def retcon_on_conflict = @retcon_on_conflict || :raise
@@ -161,7 +166,7 @@ module Retcon
     end
 
     def retcon_around_destroy(&)
-      return yield if retcon_skip?
+      return yield if retcon_skip? || @retcon_purging
 
       Drift.lock_and_catch_up(self)
       snapshot = attributes.except(*LIVE_COLUMNS).transform_values { |v| Value.dump(v) }

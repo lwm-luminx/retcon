@@ -1,30 +1,37 @@
 module Retcon
-  # Removing what history must not keep (privacy requests, DMCA, the right to be forgotten). The one place Retcon
-  # changes history rows: it deletes their value and salt and keeps the commitment, so history still verifies but the
-  # value is gone and a short one (a phone number) can't be guessed back from the commitment.
-  #
-  #   Retcon::Redaction.field(venue, :phone, actor: staff, reason: 'privacy request', remedy: nil)
-  #   Retcon::Redaction.editor(actor, by: staff, reason: 'account deleted')
-  #   Retcon::Redaction.erase(actor, by: deletion_job, reason: 'deletion request')
-  #
-  # Every redaction is a changeset (kind redaction) recording who, when, why and which rows: never what.
+  # Removing what history must not keep (privacy requests, DMCA, the right to be forgotten).
   module Redaction
-    KEEP: untyped
+    type history_mode = :redact | :delete
 
-    # Scrubs a field's values from every version (applied or proposed) of a record and from its tombstone
-    # snapshots. value: only versions holding this value (default: every version). remedy: the live value afterwards
-    # (written as a new version, so a rebuild lands on it); Redaction::KEEP leaves live alone (when the live value
-    # is already clean). Returns the redaction changeset.
-    def self?.field: (untyped record, untyped field, actor: untyped, reason: untyped, ?value: untyped, ?remedy: untyped?) -> untyped
+    KEEP: Object
+    HISTORY_MODES: Array[Symbol]
 
-    # Replaces an editor's identity with a pseudonym. Their edits stay, grouped under the pseudonym for audit and
-    # revert.
-    def self?.editor: (untyped target, by: untyped, reason: untyped) -> untyped
+    def self.field: (ActiveRecord::Base record, Symbol | String field, actor: actorish?, reason: String, ?value: untyped, ?remedy: untyped) -> Changeset?
+    def self.record: (ActiveRecord::Base record, actor: actorish?, reason: String, ?history: (Symbol | String)?, ?destroy: bool) -> Changeset?
+    def self.records: (untyped targets, actor: actorish?, reason: String, ?model: singleton(ActiveRecord::Base)?, ?history: (Symbol | String)?, ?destroy: bool, ?single_id: untyped) -> Changeset?
+    def self.clear_column: (singleton(ActiveRecord::Base) model, Array[untyped] ids, Symbol | String field, changeset: Changeset?, ?value: untyped, ?remedy: untyped) -> Integer
+    def self.editor: (actorish target, by: actorish?, reason: String) -> Changeset?
+    def self.erase: (actorish target, by: actorish, reason: String, ?scope: _ToS?) -> Hash[Symbol, untyped]
 
-    # An automated personal deletion request: reverts the requester's own changes, scrubs the values they wrote,
-    # and pseudonymizes them. Anything else that may hold their data (later edits by others to the same fields)
-    # comes back as a review proposal instead of being touched: a request can't wipe other people's work.
-    # Returns the Revert::Result with the redaction changeset added: { revert:, review:, flagged:, redaction: }.
-    def self?.erase: (untyped target, by: untyped, reason: untyped) -> untyped
+    private
+
+    def self.scrub_authored_versions: (Actor target, Changeset changeset, scope: String?) -> void
+    def self.scrub_field_rows: (singleton(ActiveRecord::Base) model, Array[untyped] record_ids, String field, Changeset changeset, value: untyped, remedy: untyped) -> { version_ids: Array[untyped], snapshots: Integer, updated: Integer }
+    def self.scrub_tombstone_field: (untyped history, Array[untyped] record_ids, String field, untyped value) -> Integer
+    def self.write_field_remedy: (singleton(ActiveRecord::Base) model, Array[untyped] record_ids, String field, Changeset changeset, value: untyped, remedy: untyped) -> Integer
+    def self.resolve_targets: (untyped targets, singleton(ActiveRecord::Base)? model) -> [singleton(ActiveRecord::Base)?, Array[untyped]]
+    def self.resolve_history_mode: (singleton(ActiveRecord::Base)? model, (Symbol | String)? history) -> history_mode
+    def self.single_scope: (untyped targets, singleton(ActiveRecord::Base)? model) -> String?
+    def self.purge_model_records: (singleton(ActiveRecord::Base) model, Array[untyped] ids, Changeset changeset, mode: history_mode, destroy: bool) -> { version_ids: Array[untyped], snapshots: Integer, versions_deleted: Integer }
+    def self.purge_incident_edges: (singleton(ActiveRecord::Base) model, Array[untyped] ids, Changeset changeset, mode: history_mode) -> void
+    def self.incident_edge_ids: (singleton(ActiveRecord::Base) edge_model, singleton(ActiveRecord::Base) model, Array[untyped] ids) -> Array[untyped]
+    def self.history_edge_ids: (singleton(ActiveRecord::Base) edge_model, String type_col, String id_col, String poly_name, Array[untyped] cast_ids) -> Array[untyped]
+    def self.delete_live_rows: (singleton(ActiveRecord::Base) model, Array[untyped] ids, destroy: bool) -> void
+    def self.shred_record_keys: (singleton(ActiveRecord::Base) model, Array[untyped] ids) -> void
+    def self.redact_model_history: (singleton(ActiveRecord::Base) model, Array[untyped] ids, Changeset changeset) -> { version_ids: Array[untyped], snapshots: Integer, versions_deleted: Integer }
+    def self.write_terminal_tombstones: (untyped history, Array[untyped] ids, Changeset changeset) -> void
+    def self.delete_model_history: (singleton(ActiveRecord::Base) model, Array[untyped] ids, Changeset changeset) -> { version_ids: Array[untyped], snapshots: Integer, versions_deleted: Integer }
+    def self.withdraw_empty_proposals: (Array[untyped] proposal_ids, Actor actor) -> void
+    def self.record_metadata: (reason: String, model: singleton(ActiveRecord::Base), ids: Array[untyped], single_id: untyped, mode: history_mode, stats: Hash[Symbol, untyped]) -> Hash[String, untyped]
   end
 end

@@ -5,8 +5,9 @@ module RetconSpec
   class Schema < ActiveRecord::Migration[7.1]
     include Retcon::Schema
 
-    TABLES = %w[notes picks login_events retcon_shred_keys retcon_notes retcon_links retcon_events retcon_venues links
-                events venues retcon_changesets retcon_actors].freeze
+    TABLES = %w[post_attachments posts member_bans receipts members notes picks login_events retcon_shred_keys
+                retcon_posts retcon_members retcon_notes retcon_links retcon_events retcon_venues links events venues
+                retcon_changesets retcon_actors].freeze
 
     def self.create!
       drop!
@@ -17,7 +18,7 @@ module RetconSpec
       conn = ActiveRecord::Base.connection
       TABLES.each { |t| conn.execute("DROP TABLE IF EXISTS #{t} CASCADE") }
       conn.execute('DROP SEQUENCE IF EXISTS retcon_seq')
-      %w[venues events links notes].each do |t|
+      %w[venues events links notes members posts].each do |t|
         conn.execute("DROP FUNCTION IF EXISTS retcon_mark_dirty_#{t}() CASCADE")
       end
     end
@@ -68,10 +69,41 @@ module RetconSpec
         t.string :ip_address
         t.timestamps
       end
+      create_table :members do |t|
+        t.string :handle, null: false
+        t.string :email
+        t.timestamps
+      end
+      create_table :posts do |t|
+        t.references :member, foreign_key: true
+        t.references :reviewer, foreign_key: { to_table: :members }
+        t.string :audience_id, null: false
+        t.text :body
+        t.timestamps
+      end
+      create_table :post_attachments do |t|
+        t.references :post, null: false, foreign_key: true
+        t.references :member, null: false, foreign_key: true
+        t.string :storage_key, null: false
+        t.timestamps
+      end
+      create_table :member_bans do |t|
+        t.references :member, null: false, foreign_key: true
+        t.references :created_by, foreign_key: { to_table: :members }
+        t.string :audience_id, null: false
+        t.timestamps
+      end
+      create_table :receipts do |t|
+        t.references :member, null: false, foreign_key: true
+        t.integer :cents, null: false, default: 0
+        t.timestamps
+      end
       version_table :notes
       version_table :venues
       version_table :events
       version_table :links
+      version_table :members
+      version_table :posts
     end
   end
 end

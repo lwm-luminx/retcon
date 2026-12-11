@@ -2,9 +2,15 @@
 
 ## 0.2.0 (unreleased)
 
-- `Retcon::Privacy`: declare personal data in models (`personal_data` with a kind, shred, retention and note;
-  `data_policy backup: false`), and read it back: `catalog`, `pg_dump_exclusions`, `sweep!` for Duration retentions,
-  `report` as Markdown.
+- `Retcon::Privacy`: declare personal data in models (`personal_data` with a kind, shred, retention and note), Right to
+  be Forgotten rules (`data_subject` with `:delete`, `:destroy`, `:purge`, `:nullify`, `:keep` or `:custom`, scoped and
+  global `forget!` in foreign-key dependency order, and `unaccounted_subject_columns` / `verify_subject_coverage!`),
+  and explicit backup exclusions (`data_policy backup: false | :live_only`, `exclude_from_backup`, `backup_exclusions`,
+  `pg_dump_exclusions`, `backup_audit`), plus `catalog`, `sweep!` and `report`.
+- `Retcon::Redaction`: full record deletion (`Redaction.record`, `Redaction.records`, `#retcon_purge!`) scrubbing every
+  version and tombstone snapshot in place (blocking revives, proposals and reverts) or deleting history rows outright
+  (`history: :delete` / `data_policy purge_history: :delete`), cascading through incident `Retcon::Edge` rows and
+  `Retcon::Shred` keys; `Redaction.erase` now accepts `scope:`.
 - `Retcon::Shred`: crypto-shredding with one AES-256-GCM key per owner and scope (`create_retcon_shred_keys`),
   key wrapping with rotation (`previous_key_encryption_keys`, `rewrap!`), `cached`/`preload` for decrypt-and-match, `shred_backfill!` for existing rows.
 - Types: RBS signatures in `sig/` (validated, and checked at runtime across the whole spec suite) and a Sorbet RBI in

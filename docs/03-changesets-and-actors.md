@@ -89,6 +89,7 @@ retcon publishes through `ActiveSupport::Notifications` as `<name>.retcon`, with
 | `proposal_rejected` | a proposal is rejected |
 | `revert_conflict` | a revert left same-field overlaps in a review proposal |
 | `redacted` | a redaction is written |
+| `forgotten` | `Retcon::Privacy.forget!` finishes erasing a subject |
 
 ```ruby
 Retcon.on(:proposal_opened) { |changeset| ReviewQueue.route(changeset) }
