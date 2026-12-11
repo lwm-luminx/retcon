@@ -1,0 +1,49 @@
+module Retcon
+  # Reverts changesets the way an interactive rebase drops commits, without rewriting history: one new revert
+  # changeset puts back what the dropped changesets replaced, and later work by others stays.
+  #
+  # For each field the dropped changesets set:
+  # - if a dropped changeset wrote its current value, it goes back to the newest value nobody dropped wrote (nil if
+  #   none);
+  # - if someone else changed it afterwards, their value stays, and a proposal to restore the earlier value goes to
+  #   review (same-field overlap).
+  # Records the dropped changesets created are tombstoned, records they tombstoned are revived. Committers who
+  # applied a dropped changeset someone else wrote are flagged, for whoever cleans up.
+  #
+  #   result = Retcon.revert_actor(vandal, actor: staff)
+  #   result.revert      # the applied revert changeset (nil if nothing to undo)
+  #   result.review      # a proposal with the overlaps (nil if none)
+  #   result.flagged     # [Actor] who approved the vandal's proposals
+  class Revert
+    @targets: untyped
+
+    @ids: untyped
+
+    @actor: untyped
+
+    @message: untyped
+
+    Result: untyped
+
+    def initialize: (untyped changesets, actor: untyped, ?message: untyped?) -> void
+
+    def run: () -> untyped
+
+    # Puts a tombstoned record back into its live table, inside changeset.
+    def self.revive: (untyped model, untyped record_id, untyped changeset) -> untyped
+
+    private
+
+    def revert_model: (untyped model, untyped review_rows) -> untyped
+
+    def revert_record: (untyped model, untyped record_id, untyped review_rows) -> (untyped | nil)
+
+    def restore_fields: (untyped model, untyped record_id, untyped rows, untyped changeset, untyped review_rows) -> (nil | untyped)
+
+    def tombstone: (untyped model, untyped record_id, untyped changeset) -> untyped
+
+    def review_proposal: (untyped revert, untyped review_rows) -> (nil | untyped)
+
+    def flagged: () -> untyped
+  end
+end

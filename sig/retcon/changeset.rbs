@@ -1,0 +1,39 @@
+module Retcon
+  # One logical change: version rows across any number of records and tables, with an author and (once someone
+  # applies or decides it) a committer. A direct edit is an applied changeset; a proposal is a proposed one, applied
+  # later through #apply!. Changesets are never deleted; reverts and redactions are changesets too.
+  class Changeset < ActiveRecord::Base
+    KINDS: ::Array["edit" | "proposal" | "genesis" | "catch_up" | "revert" | "redaction" | "merge" | "import"]
+
+    STATES: ::Array["applied" | "proposed" | "rejected" | "withdrawn" | "amended" | "superseded"]
+
+    # Every version row in this changeset, across all versioned tables: [History row, ...] in write order.
+    def versions: () -> untyped
+
+    # The records this changeset touched: [[model, record_id], ...].
+    def records: () -> untyped
+
+    # {[model, record_id] => {field => value}} that this changeset sets, for showing a diff.
+    def changes: () -> untyped
+
+    # Applies a proposal: checks every field against its base, writes live rows (validated, without callbacks) and
+    # marks the version rows applied, all in one transaction. on_conflict: :raise (Retcon::Conflict, nothing
+    # applied) or :skip (applies the fields that don't conflict and returns the conflicts).
+    def apply!: (committer: untyped, ?on_conflict: ::Symbol) -> untyped
+
+    # Rejects a proposal. reason goes to metadata.
+    def reject!: (by: untyped, ?reason: untyped?) -> untyped
+
+    # The author takes the proposal back.
+    def withdraw!: (?by: untyped) -> untyped
+
+    # Replaces a proposal with an amended one: the block gets a Proposal::Builder pre-filled with this proposal's
+    # changes. The new proposal keeps this author, names by as committer and points here as its parent.
+    def amend!: (by: Retcon::actorish, ?message: String?) { (Proposal::Builder) -> untyped } -> Changeset
+
+    # Undoes this changeset (see Retcon::Revert).
+    def revert!: (actor: untyped, ?message: untyped?) -> untyped
+
+    def decide!: (untyped state, by: untyped, ?reason: untyped?, ?event: untyped?) -> self
+  end
+end

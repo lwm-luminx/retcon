@@ -1,0 +1,39 @@
+module Retcon
+  # Finds live rows written outside Retcon (insert_all, update_all, update_column, raw SQL, the console) and writes
+  # them into history as catch-up changesets attributed to Actor.untracked, so nothing builds on a change history
+  # doesn't know. Rows are found three ways: the dirty flag the trigger sets (cheap, the default), a digest of every
+  # row's versioned fields (full: true), and history that says a row exists when the live table has none (a delete
+  # outside Retcon). Rows with no history at all are pre-Retcon data: they get genesis changesets instead.
+  module Drift
+    # Locks the live row for the rest of the transaction and catches it up if it was written outside Retcon. Called
+    # before every update and destroy.
+    def self?.lock_and_catch_up: (untyped record) -> (nil | untyped)
+
+    # Writes what changed outside Retcon for these ids in one changeset (genesis for rows history hasn't seen).
+    # Returns the changesets written.
+    def self?.catch_up: (untyped model, untyped ids, ?actor: untyped) -> untyped
+
+    # Catches up every dirty row (or, with full, every row whose digest differs) and every row deleted outside
+    # Retcon. Returns the number of rows caught up.
+    def self?.sweep: (untyped model, ?full: bool, ?batch_size: ::Integer) -> untyped
+
+    # Writes genesis changesets for rows with no history, a batch per changeset.
+    def self?.genesis: (untyped model, batch_size: untyped, actor: untyped) -> untyped
+
+    def self?.sweep_digests: (untyped model, untyped batch_size) -> untyped
+
+    def self?.sweep_deleted: (untyped model) -> (0 | untyped)
+
+    # One changeset with set rows for the fields of records that differ from history (every field, for genesis),
+    # and the live rows' Retcon columns brought up to date.
+    def self?.write: (untyped model, untyped records, kind: untyped, actor: untyped) -> (nil | untyped)
+
+    def self?.rows_for: (untyped model, untyped record, untyped fields, untyped kind) -> untyped
+
+    def self?.tombstone_missing: (untyped model, untyped ids, actor: untyped) -> untyped
+
+    # A changeset already open in this transaction was given its seq before the catch-up; move it after, so history
+    # orders the catch-up before the edit that follows it.
+    def self?.renumber_open: (untyped written) -> (nil | untyped)
+  end
+end

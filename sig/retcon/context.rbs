@@ -1,0 +1,66 @@
+module Retcon
+  # Per-thread (per-fiber, through ActiveSupport::IsolatedExecutionState) state: the actor, the changeset being
+  # written, and whether Retcon is replaying history into live tables.
+  module Context
+    # An open changeset: created on the first write, so a block that changes nothing leaves no changeset behind.
+    class Open
+      @actor: untyped
+
+      @message: untyped
+
+      @scope: untyped
+
+      @kind: untyped
+
+      @metadata: untyped
+
+      @changeset: untyped
+
+      attr_reader actor: untyped
+
+      attr_reader message: untyped
+
+      attr_reader scope: untyped
+
+      attr_reader kind: untyped
+
+      attr_reader metadata: untyped
+
+      def initialize: (actor: untyped, message: untyped, scope: untyped, kind: untyped, metadata: untyped) -> void
+
+      def changeset: (?scope: untyped?) -> untyped
+
+      def created: () -> untyped
+
+      def seq: () -> untyped
+    end
+
+    def self?.state: () -> untyped
+
+    def self?.actor: () -> untyped
+
+    def self?.with: (actor: untyped) { () -> untyped } -> untyped
+
+    def self?.open: () -> untyped
+
+    # Runs the block in a transaction with an open changeset (joining the one already open, if any). Returns the
+    # Changeset written, or nil.
+    def self?.changeset: (actor: untyped, message: untyped, scope: untyped, kind: untyped, metadata: untyped) { () -> untyped } -> untyped
+
+    # The changeset a save writes into: the open one, or a new one around the block. Returns the block's value, so
+    # save, save! and destroy keep returning what Active Record returns.
+    def self?.implicit: () { () -> untyped } -> untyped
+
+    # [block's value, Changeset written or nil].
+    def self?.run: (actor: untyped, message: untyped, scope: untyped, kind: untyped, metadata: untyped) { () -> untyped } -> ::Array[untyped]
+
+    def self?.fallback_actor: () -> untyped
+
+    def self?.replaying?: () -> untyped
+
+    def self?.replaying: () { () -> untyped } -> untyped
+
+    # Tells the dirty trigger that the writes in the block are Retcon's own.
+    def self?.writing: (?untyped connection) { () -> untyped } -> untyped
+  end
+end

@@ -43,6 +43,39 @@ module Retcon
         @key_encryption_key = key
       end
 
+      # Key encryption keys used before the current one (after rotating the secret they come from): keys wrapped
+      # under them still unwrap, and rewrap! moves them to the current one. Newest first.
+      def previous_key_encryption_keys = @previous_key_encryption_keys || []
+
+      def previous_key_encryption_keys=(keys)
+        keys = Array(keys).compact
+        raise ArgumentError, 'key encryption keys must be 32 bytes' unless keys.all? { |k| k.bytesize == 32 }
+
+        @previous_key_encryption_keys = keys
+      end
+
+      # Wraps every stored key under the current key_encryption_key (after a rotation, or to wrap keys stored before
+      # one was set), in batches. Returns how many keys it rewrote. Keys no known key encryption key opens are left as
+      # they are and counted in `unreadable`: { rewrapped:, unreadable: }.
+      def rewrap!(batch_size: 500)
+        raise Error, 'rewrap! needs Retcon::Shred.key_encryption_key' unless key_encryption_key
+
+        counts = { rewrapped: 0, unreadable: 0 }
+        Key.find_each(batch_size:) do |key|
+          next if current?(key.secret)
+
+          raw = begin
+            unwrap(key.secret)
+          rescue Error, OpenSSL::Cipher::CipherError
+            counts[:unreadable] += 1
+            next
+          end
+          Key.where(id: key.id).update_all(secret: wrap(raw))
+          counts[:rewrapped] += 1
+        end
+        counts
+      end
+
       # The owner's key for a scope, made if it doesn't exist (create: false returns nil instead). owner: a record,
       # or [type, id]. scope: anything with to_s (an audience id), or nil for the owner's one general key.
       def key_for(owner, scope: nil, create: true)
@@ -132,16 +165,18 @@ module Retcon
         "w1:#{[iv + cipher.auth_tag + body].pack('m0')}"
       end
 
+      # The raw key: tries the current key encryption key, then the previous ones.
       def unwrap(secret)
         return secret.delete_prefix('r1:').unpack1('m0') if secret.start_with?('r1:')
-        raise Error, 'a wrapped shred key needs Retcon::Shred.key_encryption_key' unless key_encryption_key
 
-        bytes = secret.delete_prefix('w1:').unpack1('m0')
-        cipher = OpenSSL::Cipher.new(CIPHER).decrypt
-        cipher.key = key_encryption_key
-        cipher.iv = bytes[0, 12]
-        cipher.auth_tag = bytes[12, 16]
-        cipher.update(bytes[28..]) + cipher.final
+        keks = [key_encryption_key, *previous_key_encryption_keys].compact
+        raise Error, 'a wrapped shred key needs Retcon::Shred.key_encryption_key' if keks.empty?
+
+        keks.each_with_index do |kek, i|
+          return unwrap_with(secret, kek)
+        rescue OpenSSL::Cipher::CipherError
+          raise if i == keks.size - 1
+        end
       end
 
       def identify(owner)
@@ -154,6 +189,24 @@ module Retcon
       private
 
       def keyring = Context.state[:shred_keyring] || {}
+
+      def current?(secret)
+        return false unless secret.start_with?('w1:')
+
+        unwrap_with(secret, key_encryption_key)
+        true
+      rescue OpenSSL::Cipher::CipherError
+        false
+      end
+
+      def unwrap_with(secret, kek)
+        bytes = secret.delete_prefix('w1:').unpack1('m0')
+        cipher = OpenSSL::Cipher.new(CIPHER).decrypt
+        cipher.key = kek
+        cipher.iv = bytes[0, 12]
+        cipher.auth_tag = bytes[12, 16]
+        cipher.update(bytes[28..]) + cipher.final
+      end
 
       def aad(key_id, context) = "#{key_id}|#{context}"
 

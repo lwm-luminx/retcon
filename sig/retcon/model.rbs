@@ -1,0 +1,59 @@
+module Retcon
+  # Versions an Active Record model. Every save and destroy writes history in the same transaction as the live row,
+  # into the open changeset (Retcon.changeset) or one of its own, attributed to Retcon.as's actor.
+  #
+  #   class Venue < ApplicationRecord
+  #     include Retcon::Model
+  #     versioned { ignore :view_count }
+  #   end
+  #
+  # Before an update, Retcon locks the live row, catches up any change written outside Retcon (Retcon::Drift), then
+  # checks each changed field against the version the record was loaded at (or retcon_base): a field someone else
+  # changed since raises Retcon::Conflict, or with retcon_on_conflict = :skip is left out and listed in
+  # retcon_conflicts. Destroys write a tombstone with the row as it was; the live row is deleted, so reads never see
+  # it, and Model.retcon_revive! brings it back with its id and history.
+  module Model
+    @retcon_base: untyped
+
+    @retcon_conflicts: untyped
+
+    extend ActiveSupport::Concern
+
+    # Wraps whole saves and destroys, so autosaved and dependent records join the same changeset.
+    module Grouping
+    end
+
+    # Every version row of this record, oldest first (proposals included; check #applied).
+    def retcon_versions: () -> untyped
+
+    # {field => Head} with the newest applied version of each field: who changed it last and when (blame).
+    def retcon_heads: () -> untyped
+
+    # Whether the live row's versioned fields differ from what Retcon last wrote (a write outside Retcon).
+    def retcon_drifted?: () -> untyped
+
+    def retcon_base: () -> untyped
+
+    def retcon_on_conflict: () -> untyped
+
+    private
+
+    def retcon_skip?: () -> untyped
+
+    def retcon_around_save: () { () -> untyped } -> untyped
+
+    def retcon_create: () { () -> untyped } -> untyped
+
+    def retcon_update: () { () -> untyped } -> untyped
+
+    def retcon_around_destroy: () { () -> untyped } -> untyped
+
+    # Fields changed since this record's base: raise, or (on_conflict :skip) put them back and list them.
+    def retcon_check_conflicts: (untyped heads, untyped tracked) -> (nil | untyped)
+
+    def retcon_base_for: (untyped field) -> untyped
+
+    # App callbacks inside the save may have changed versioned fields after the digest was taken.
+    def retcon_fix_digest: () -> (nil | untyped)
+  end
+end

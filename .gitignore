@@ -5,3 +5,4 @@ Gemfile.lock
 *.gem
 /coverage/
 /site/
+.gem_rbs_collection/

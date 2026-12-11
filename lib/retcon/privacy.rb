@@ -200,7 +200,7 @@ module Retcon
       def retcon_shred_encrypt
         self.class.privacy_entries.each_value do |entry|
           next unless entry.shredded? && @retcon_plain&.key?(entry.field)
-          next if Shred.ciphertext?(read_attribute(entry.field))
+          next if @retcon_plain[entry.field].nil? || Shred.ciphertext?(read_attribute(entry.field))
 
           key = Shred.key_for(retcon_shred_resolve(entry.shred[:owner]),
                               scope: entry.shred[:scope] && retcon_shred_resolve(entry.shred[:scope]))

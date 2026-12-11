@@ -72,6 +72,18 @@ Set `Retcon::Shred.key_encryption_key` (32 bytes; in Rails,
 `Rails.application.key_generator.generate_key('retcon shred', 32)`) to wrap the stored keys, so the keys table alone
 can't decrypt anything.
 
+The key encryption key only wraps the stored keys; it never encrypts data. Rotating the secret it comes from loses
+nothing as long as the old one is still given for a while:
+
+```ruby
+Retcon::Shred.key_encryption_key = new_kek
+Retcon::Shred.previous_key_encryption_keys = [old_kek]   # still unwraps keys wrapped under it
+Retcon::Shred.rewrap!                                     # => { rewrapped: 1234, unreadable: 0 }
+```
+
+`rewrap!` rewrites every key under the current key encryption key (and wraps keys stored before one was set). Once it
+reports nothing left, drop the old one.
+
 ### Matching shredded values
 
 Shredded values can't be compared in SQL. Load the rows, preload their keys, and compare in memory:

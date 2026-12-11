@@ -1,0 +1,35 @@
+module Retcon
+  # Migration helpers, available in migrations as Retcon::Schema methods (include it, or call
+  # Retcon::Schema.install(self)):
+  #
+  #   class InstallRetcon < ActiveRecord::Migration[8.0]
+  #     include Retcon::Schema
+  #
+  #     def change
+  #       create_retcon_tables                # retcon_actors, retcon_changesets, the retcon_seq sequence
+  #       version_table :venues               # retcon_venues history + live columns + the dirty trigger
+  #     end
+  #   end
+  module Schema
+    # The history table for a live table.
+    def self.history_table: (untyped table) -> ::String
+
+    def create_retcon_tables: () -> untyped
+
+    # The keys table for Retcon::Shred: one key per owner and scope. Keep its rows out of backups
+    # (Retcon::Privacy.pg_dump_exclusions), so deleting a key shreds the backup copies too.
+    def create_retcon_shred_keys: () -> untyped
+
+    # Versions a live table: creates its history table, adds the live columns Retcon keeps, and installs the trigger
+    # that marks rows written outside Retcon as dirty. id_type: the live table's primary key type.
+    def version_table: (untyped table, ?id_type: untyped?) -> untyped
+
+    # A trigger that sets retcon_dirty on rows inserted or updated without Retcon (insert_all, update_all, SQL, the
+    # console), so Retcon::Drift only has to look at those rows.
+    def add_retcon_dirty_trigger: (untyped table) -> untyped
+
+    private
+
+    def primary_key_type: (untyped table) -> untyped
+  end
+end

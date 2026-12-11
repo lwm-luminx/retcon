@@ -1,0 +1,27 @@
+module Retcon
+  # How field values are kept in history: as JSON (dates, times and decimals as strings, geometries as WKT), read back
+  # through the attribute's type. Also the salted commitments that survive redaction and the row digest drift checks
+  # compare.
+  module Value
+    # A value as history keeps it.
+    def self?.dump: (untyped value) -> untyped
+
+    # A kept value read back for an attribute of model.
+    def self?.load: (untyped model, untyped field, untyped dumped) -> untyped
+
+    def self?.same?: (untyped left, untyped right) -> untyped
+
+    def self?.canonical: (untyped value) -> untyped
+
+    def self?.salt: () -> untyped
+
+    # The commitment to a value: SHA-256 over the salt and the value's canonical JSON. Redaction deletes value and
+    # salt and keeps this, so history still verifies but short values can't be guessed from it.
+    def self?.commit: (untyped salt, untyped value) -> untyped
+
+    # A digest of a live row's versioned fields, for drift checks: no salt, cheap to compute.
+    def self?.digest: (untyped fields) -> untyped
+
+    def self?.sort: (untyped value) -> untyped
+  end
+end

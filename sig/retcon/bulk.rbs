@@ -1,0 +1,18 @@
+module Retcon
+  # Bulk writes with history: imports and syncs that would otherwise use upsert_all and leave untracked changes.
+  # One changeset per call, attributed to the import.
+  #
+  #   Retcon::Bulk.upsert(Venue, rows, unique_by: :external_key, actor: Retcon::Actor.named('import', 'facebook'))
+  #
+  # Rows are matched to live rows by unique_by; new rows are created, matched rows get only the fields that differ.
+  # Validations and callbacks don't run (as with upsert_all). Returns the Changeset, or nil when nothing changed.
+  module Bulk
+    def self?.upsert: (untyped model, untyped rows, unique_by: untyped, actor: untyped, ?message: untyped?) -> untyped
+
+    def self?.match: (untyped model, untyped keys, untyped rows) -> untyped
+
+    def self?.create: (untyped model, untyped row, untyped fields, untyped changeset) -> untyped
+
+    def self?.update: (untyped model, untyped record, untyped row, untyped fields, untyped changeset) -> (nil | untyped)
+  end
+end

@@ -1,0 +1,79 @@
+module Retcon
+  # Personal data declared in models; backups, retention, shredding and notices read the declarations.
+  # See lib/retcon/privacy.rb and docs/12-privacy.md.
+  module Privacy
+    # owner: :itself, a method name, a proc returning a record or [type, id], or a record. scope: a method name or proc.
+    type shred_spec = { owner: Symbol | String | ^() -> Shred::owner | Shred::owner, scope: (Symbol | String | ^() -> _ToS?)? }
+    type retention = ActiveSupport::Duration | String | nil
+
+    DEFAULT_KINDS: Array[Symbol]
+
+    class Entry
+      attr_reader model: singleton(ActiveRecord::Base)
+      attr_reader field: String
+      attr_reader kind: Symbol
+      attr_reader shred: shred_spec?
+      attr_reader retain: retention
+      attr_reader from: Symbol
+      attr_reader expire: :field | :row
+      attr_reader note: String?
+
+      def initialize: (model: singleton(ActiveRecord::Base), field: String, kind: Symbol, shred: shred_spec?,
+                       retain: retention, from: Symbol, expire: :field | :row, note: String?) -> void
+      def table: () -> String
+      def name: () -> String
+      def shredded?: () -> bool
+      def swept?: () -> bool
+      def backup?: () -> bool
+      def to_h: () -> Hash[Symbol, untyped]
+    end
+
+    self.@kinds: Array[Symbol]
+    self.@models: Hash[String, singleton(ActiveRecord::Base)]
+
+    def self.kinds: () -> Array[Symbol]
+    def self.models: () -> Hash[String, singleton(ActiveRecord::Base)]
+    def self.catalog: (?kind: (Symbol | String)?) -> Array[Entry]
+    def self.backup_excluded_tables: () -> Array[String]
+    def self.pg_dump_exclusions: (?schema: String) -> Array[String]
+    def self.sweep!: (?now: Time | ActiveSupport::TimeWithZone) -> Hash[String, Integer]
+    def self.report: (?kind: (Symbol | String)?) -> String
+
+    # Included in an Active Record model: personal_data and data_policy as class methods.
+    module Model : ActiveRecord::Base
+      extend ActiveSupport::Concern
+
+      module ClassMethods
+        def privacy_entries: () -> Hash[String, Entry]
+        def privacy_entries=: (Hash[String, Entry]) -> Hash[String, Entry]
+        def privacy_backup: () -> bool
+        def privacy_backup=: (bool) -> bool
+        def privacy_table_note: () -> String?
+        def privacy_table_note=: (String?) -> String?
+        def data_policy: (?backup: bool, ?note: String?) -> String?
+        def personal_data: (*Symbol | String fields, kind: Symbol | String, ?shred: shred_spec?, ?retain: retention,
+                            ?from: Symbol, ?expire: :field | :row, ?note: String?) -> Hash[String, Entry]
+        def shredded_fields: () -> Array[String]
+        def shred_preload: [R] (Array[R] records) -> Array[R]
+        def shred_backfill!: (?batch_size: Integer) -> Integer
+
+        private
+
+        def define_shred_accessors: (String field) -> Symbol
+      end
+
+      @retcon_plain: Hash[String, untyped]?
+
+      def reload: (*untyped) -> self
+      def plain_attributes: () -> Hash[String, untyped]
+      def shred!: () -> Integer
+
+      private
+
+      def retcon_context: (String field) -> String
+      def retcon_shred_encrypt: () -> void
+      def retcon_shred_resolve: (untyped spec) -> untyped
+      def retcon_shred_own_key: () -> Integer?
+    end
+  end
+end
