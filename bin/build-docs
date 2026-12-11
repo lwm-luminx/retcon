@@ -1,23 +1,33 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-# Builds the docs site (one page, a section per docs/*.md) into the directory given (site/ by default). Needs pandoc.
+# Builds the docs site (one page, a section per docs/*.md, plus robots.txt, sitemap.xml, llms.txt, and og.png)
+# into the directory given (site/ by default). Needs pandoc.
 #
 #   bin/build-docs site
 
 require 'cgi'
 require 'fileutils'
 require 'open3'
+require 'time'
+
+Encoding.default_external = Encoding::UTF_8 # pandoc and the docs are UTF-8 whatever the locale
 require_relative '../lib/retcon/version'
+
+SITE_URL = 'https://lwm-luminx.github.io/retcon/'
+REPO_URL = 'https://github.com/lwm-luminx/retcon'
 
 root = File.expand_path('..', __dir__)
 out = File.expand_path(ARGV.fetch(0, 'site'), root)
+version = Retcon::VERSION
 template = File.read(File.join(root, 'docs/site/template.html'))
 
 files = Dir[File.join(root, 'docs/[0-9][0-9]-*.md')]
 ids = files.map { |file| File.basename(file, '.md').sub(/\A\d+-/, '') }
 nav = []
 sections = []
+llms_entries = []
+
 files.zip(ids).each do |file, id|
   markdown = File.read(file)
   title = markdown[/\A# (.+)$/, 1] or abort "#{file} has no # title"
@@ -29,18 +39,50 @@ files.zip(ids).each do |file, id|
              .sub(%r{<h1 id="[^"]*">.*?</h1>}m, '')
              .gsub(/href="##{id}-([^"]+)"/) do |link|
                target = Regexp.last_match(1)
-               ids.include?(target) ? %(href="##{target}") : link # a link to another page's section
+               ids.include?(target) ? %(href="##{target}") : link
              end
              .gsub('<table>', '<div class="tw"><table>').gsub('</table>', '</table></div>')
   subs = html.scan(%r{<h2 id="([^"]+)">(.*?)</h2>}m)
+  html = html.gsub(%r{(</?h)4\b}, '\15').gsub(%r{(</?h)3\b}, '\14').gsub(%r{(</?h)2\b}, '\13')
   links = subs.map { |sub_id, text| %(<li><a href="##{sub_id}">#{text}</a></li>) }.join
   nav << %(<li><a href="##{id}" class="top">#{CGI.escapeHTML(title)}</a><ul>#{links}</ul></li>)
-  sections << %(<section id="#{id}"><h1>#{CGI.escapeHTML(title)}</h1>#{html}</section>)
+  sections << %(<section id="#{id}"><h2 class="sec-title">#{CGI.escapeHTML(title)}</h2>#{html}</section>)
+  llms_entries << "- [#{title}](#{SITE_URL}##{id}) ([source](#{REPO_URL}/blob/main/docs/#{File.basename(file)}))"
 end
 
 FileUtils.mkdir_p(out)
-page = template.sub('{{NAV}}') { nav.join }.sub('{{SECTIONS}}') { sections.join }
-               .gsub('{{VERSION}}', Retcon::VERSION)
+page = template.sub('{{NAV}}') { nav.join }.sub('{{SECTIONS}}') { sections.join }.gsub('{{VERSION}}', version)
 File.write(File.join(out, 'index.html'), page)
 File.write(File.join(out, '.nojekyll'), '')
-puts "built #{File.join(out, 'index.html')} (#{sections.size} sections)"
+
+og_src = File.join(root, 'docs/site/og.png')
+FileUtils.cp(og_src, File.join(out, 'og.png')) if File.exist?(og_src)
+
+today = Time.now.utc.strftime('%Y-%m-%d')
+File.write(File.join(out, 'robots.txt'), "User-agent: *\nAllow: /\n\nSitemap: #{SITE_URL}sitemap.xml\n")
+File.write(File.join(out, 'sitemap.xml'), <<~XML)
+  <?xml version="1.0" encoding="UTF-8"?>
+  <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+    <url>
+      <loc>#{SITE_URL}</loc>
+      <lastmod>#{today}</lastmod>
+    </url>
+  </urlset>
+XML
+File.write(File.join(out, 'llms.txt'), <<~LLMS)
+  # retcon (v#{version})
+
+  > VCS-style field-level version history for Active Record models on PostgreSQL: attributed changesets, reviewable proposals, field-level conflict detection, targeted actor reverts that preserve later edits, and verifiable redaction.
+
+  - Documentation: #{SITE_URL}
+  - Source repository: #{REPO_URL}
+  - RubyGems package: https://rubygems.org/gems/retcon
+  - License: MIT (Love Wins Media, Inc.)
+  - Install: `gem 'retcon'`
+
+  ## Documentation Sections
+
+  #{llms_entries.join("\n")}
+LLMS
+
+puts "built #{File.join(out, 'index.html')} (#{sections.size} sections, sitemap.xml, robots.txt, llms.txt)"
