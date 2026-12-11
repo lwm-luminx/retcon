@@ -91,6 +91,15 @@ bin/check-types      # RBS (sig/) validated and checked at runtime in every spec
 bin/build-docs site   # the guide, from docs/*.md (needs pandoc)
 ```
 
+## More open source from Love Wins Media
+
+- **[velvet-align](https://github.com/lwm-luminx/velvet-align)** ([docs](https://lwm-luminx.github.io/velvet-align/)): syllable-level lyric forced alignment in Rust, on your own machine (Demucs vocal stem + wav2vec2 CTC).
+- **[diverse_shuffle](https://github.com/lwm-luminx/diverse_shuffle)** ([docs](https://lwm-luminx.github.io/diverse_shuffle/)): a seeded, rule-based diverse shuffle for playlists and lists, in Rust with a pure-Ruby twin.
+- **[graph_query](https://github.com/lwm-luminx/graph_query)** ([docs](https://lwm-luminx.github.io/graph_query/)): graph traversals and Cypher queries for Active Record on PostgreSQL, on recursive CTEs.
+- **[Garage RAG](https://github.com/lwm-luminx/garage-rag)** ([garagerag.app](https://garagerag.app/)): local-first personal RAG with an MCP server.
+
+Every project and its docs: <https://lwm-luminx.github.io/>. Built alongside [AudienceKit](https://audiencekit.com/open-source/).
+
 ## License
 
 MIT. See [LICENSE.txt](LICENSE.txt).
