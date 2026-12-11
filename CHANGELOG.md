@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 (unreleased)
+## 0.2.0 (2026-12-11)
 
 - `Retcon::Projection`: declarative persisted projections (`Retcon::Projection::Model` with `watches`, `compute`,
   single or composite keys, synchronous in-transaction updates or `:deferred` cursor `catch_up!` via
