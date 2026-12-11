@@ -186,6 +186,12 @@ module Retcon
         super
       end
 
+      # Its attributes with shredded fields decrypted: for copies that must outlive the key (evidence kept after an
+      # account is deleted), which then hold plaintext and need their own retention.
+      def plain_attributes
+        attributes.merge(self.class.shredded_fields.to_h { |field| [field, public_send(field)] })
+      end
+
       # Deletes this record's own key (fields shredded with owner: :itself): their values are gone everywhere.
       def shred! = Shred.shred(self)
 

@@ -68,6 +68,7 @@ RSpec.describe 'Privacy and crypto-shredding' do
       note = Note.create!(body: 'panic attack at the bar', author: 'sam')
       expect(raw(note, :body)).to start_with('rs1:')
       expect(raw(note, :author)).to eq('sam')
+      expect(Note.find(note.id).plain_attributes).to include('body' => 'panic attack at the bar', 'author' => 'sam')
       expect(note.reload.body).to eq('panic attack at the bar')
       expect(Retcon::Shred::Key.where(owner_type: 'Note', owner_id: note.id).count).to eq(1)
       copy = raw(note, :body)

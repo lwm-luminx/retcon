@@ -50,7 +50,7 @@
 
 `personal_data(*fields, kind:, shred: nil, retain: nil, from: :created_at, expire: :field, note: nil)` and
 `data_policy(backup: true, note: nil)` in a model that includes `Retcon::Privacy::Model`; `Model.shred_preload(records)`,
-`Model.shred_backfill!`, `#shred!`. `Privacy.catalog(kind: nil)`, `Privacy.backup_excluded_tables`,
+`Model.shred_backfill!`, `#shred!`, `#plain_attributes`. `Privacy.catalog(kind: nil)`, `Privacy.backup_excluded_tables`,
 `Privacy.pg_dump_exclusions(schema: 'public')`, `Privacy.sweep!(now:)`, `Privacy.report(kind: nil)`, `Privacy.kinds`.
 
 ## Retcon::Shred
