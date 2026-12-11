@@ -1,20 +1,157 @@
 module Retcon
-  # Writes history into live tables: when a proposal is applied, a changeset reverted, a record revived or rebuilt.
-  # Records are validated first (Retcon::Invalid if they would be invalid), then written with SQL, so model callbacks
-  # with side effects (pushes, emails, geocoding) don't run for changes that are old or reviewed. Subscribe to
-  # Retcon's changeset_applied event for side effects that should follow these writes.
+  # Writes history into live tables AND coordinates declarative persisted projections: standalone read-model tables
+  # (Retcon::Projection::Model) and computed columns on versioned models (Retcon::Model.computed).
   module Projection
-    # The digest a live row's versioned fields should have.
-    def self?.digest: (untyped record) -> untyped
+    class Watcher
+      attr_reader source: untyped
+      attr_reader key_spec: untyped
 
-    # Sets attributes on a live row. Returns the record.
-    def self?.update: (untyped model, untyped record_id, untyped attributes, seq: untyped, ?validate: bool) -> untyped
+      def initialize: (source: untyped, key_spec: untyped) -> void
+      def source_model: () -> singleton(ActiveRecord::Base)?
+      def source_name: () -> String
+      def keys_for: (Array[untyped] record_ids, ?composite: bool, ?captured: Array[Hash[String, untyped]]) -> Array[untyped]
+      def all_keys: (?composite: bool) -> Array[untyped]
 
-    # Puts a row back (or in for the first time) with its id. attributes: every column to set.
-    def self?.insert: (untyped model, untyped record_id, untyped attributes, seq: untyped, ?validate: bool) -> untyped
+      private
 
-    def self?.delete: (untyped model, untyped record_id) -> untyped
+      def column_keys: (singleton(ActiveRecord::Base) model, Array[untyped] record_ids, String col, composite: bool, captured: Array[Hash[String, untyped]]) -> Array[untyped]
+      def history_column_values: (singleton(ActiveRecord::Base) model, Array[untyped] record_ids, String col) -> Array[untyped]
+      def tuple_keys: (singleton(ActiveRecord::Base) model, Array[untyped] record_ids, Array[String] cols, captured: Array[Hash[String, untyped]]) -> Array[Array[untyped]]
+      def proc_keys: (singleton(ActiveRecord::Base) model, Array[untyped] record_ids, untyped extractor, composite: bool, captured: Array[Hash[String, untyped]]) -> Array[untyped]
+      def history_snapshots: (singleton(ActiveRecord::Base) model, Array[untyped] record_ids) -> Array[Hash[String, untyped]]
+      def normalize_proc_result: (untyped raw, composite: bool) -> Array[untyped]
+    end
 
-    def self?.check!: (untyped record) -> untyped
+    class Cursor < ActiveRecord::Base
+      def self.available?: () -> bool
+      def self.seq_for: (String projection_name) -> Integer
+      def self.advance!: (String projection_name, Integer seq, ?rebuilt_at: (Time | ActiveSupport::TimeWithZone)?) -> untyped
+    end
+
+    class Definition
+      MODES: Array[Symbol]
+
+      @model: singleton(ActiveRecord::Base)
+      @mode: Symbol
+      @key_columns: Array[String]
+      @backup: bool
+      @allow_unshredded_backup: bool
+      @note: String?
+      @watchers: Array[Watcher]
+      @scopes_proc: untyped
+      @compute_proc: untyped
+
+      attr_reader model: singleton(ActiveRecord::Base)
+      attr_reader mode: Symbol
+      attr_reader key_columns: Array[String]
+      attr_reader backup: bool
+      attr_reader allow_unshredded_backup: bool
+      attr_reader note: String?
+      attr_reader watchers: Array[Watcher]
+      attr_reader scopes_proc: untyped
+      attr_reader compute_proc: untyped
+
+      def initialize: (singleton(ActiveRecord::Base) model, ?mode: Symbol | String, ?key: untyped, ?backup: untyped,
+                       ?allow_unshredded_backup: bool, ?note: String?, ?scopes: untyped) -> void
+      def composite_key?: () -> bool
+      def sync?: () -> bool
+      def deferred?: () -> bool
+      def watches: (untyped source, ?key: untyped) ?{ (Hash[String, untyped]) -> untyped } -> Array[Watcher]
+      def scopes: () { () -> untyped } -> untyped
+      def compute: () { (untyped) -> (Hash[Symbol | String, untyped]?) } -> untyped
+      def validate!: () -> void
+
+      private
+
+      def default_model_key: (singleton(ActiveRecord::Base) model) -> (String | Symbol)
+    end
+
+    module Model : ActiveRecord::Base
+      extend ActiveSupport::Concern
+
+      module ClassMethods
+        def projection_definition: () -> Definition?
+        def projection_definition=: (Definition?) -> Definition?
+        def projection: (?mode: Symbol | String, ?key: untyped, ?backup: untyped, ?allow_unshredded_backup: bool,
+                         ?note: String?, ?scopes: untyped) ?{ () -> void } -> singleton(ActiveRecord::Base)
+        def projection_name: () -> String
+        def cursor_seq: () -> Integer
+        def lag: () -> Integer
+        def refresh!: (untyped keys, ?seq: Integer?) -> Integer
+        def catch_up!: (?limit: Integer?) -> { changesets: Integer, refreshed: Integer, last_seq: Integer }
+        def rebuild!: (?batch_size: Integer) -> Integer
+        def verify: (?sample: Integer) -> Array[[untyped, String?, untyped, untyped]]
+        def keys_for_changes: (Hash[singleton(ActiveRecord::Base), Array[untyped]] touched_by_model, ?Hash[singleton(ActiveRecord::Base), Array[Hash[String, untyped]]] captured_by_model) -> Array[untyped]
+
+        private
+
+        def require_projection!: () -> Definition
+        def current_head_seq: () -> Integer
+        def normalize_keys: (untyped keys, Definition defn) -> Array[untyped]
+        def wrap_key_list: (untyped keys, Definition defn) -> Array[untyped]
+        def cast_key: (untyped key, Definition defn) -> untyped
+        def key_attributes: (Definition defn, untyped key) -> Hash[String, untyped]
+        def persist_projected_key: (Definition defn, untyped key, Integer seq, Time | ActiveSupport::TimeWithZone now) -> void
+        def build_upsert_payload: (Hash[String, untyped] key_hash, Hash[Symbol | String, untyped] computed, Integer seq, Time | ActiveSupport::TimeWithZone now) -> Hash[String, untyped]
+        def keys_from_changeset_ids: (Definition defn, Array[untyped] changeset_ids) -> Array[untyped]
+        def candidate_keys: (Definition defn) -> Array[untyped]
+        def existing_keys: (Definition defn) -> Array[untyped]
+        def verify_row: (Definition defn, ActiveRecord::Base row) -> Array[[untyped, String?, untyped, untyped]]
+      end
+    end
+
+    module Computed : ActiveRecord::Base
+      extend ActiveSupport::Concern
+
+      class Field
+        attr_reader column: String
+        attr_reader watchers: Array[Watcher]
+        attr_reader compute_proc: untyped
+
+        def initialize: (column: String, watchers: Array[Watcher], compute_proc: untyped) -> void
+      end
+
+      module ClassMethods
+        def retcon_computed_fields: () -> Hash[String, Field]
+        def retcon_computed_fields=: (Hash[String, Field]) -> Hash[String, Field]
+        def computed: (Symbol | String column, ?watches: untyped) ?{ (untyped) -> untyped } -> singleton(ActiveRecord::Base)
+        def retcon_recompute!: (?untyped ids, ?batch_size: Integer) -> Integer
+        def retcon_verify_computed: (?sample: Integer) -> Array[[untyped, String, untyped, untyped]]
+        def retcon_computed_ids_for: (Hash[singleton(ActiveRecord::Base), Array[untyped]] touched_by_model, ?Hash[singleton(ActiveRecord::Base), Array[Hash[String, untyped]]] captured_by_model) -> Array[untyped]
+
+        private
+
+        def parse_computed_watchers: (untyped watches) -> Array[Watcher]
+        def recompute_records: (Array[ActiveRecord::Base] records) -> Integer
+        def sync_in_memory_record: (ActiveRecord::Base? instance, Hash[String, untyped] updates) -> void
+      end
+    end
+
+    self.@models: Hash[String, singleton(ActiveRecord::Base)]
+    self.@computed_models: Array[singleton(ActiveRecord::Base)]
+
+    def self.models: () -> Hash[String, singleton(ActiveRecord::Base)]
+    def self.computed_models: () -> Array[singleton(ActiveRecord::Base)]
+    def self.register_computed: (singleton(ActiveRecord::Base) klass) -> Array[singleton(ActiveRecord::Base)]?
+    def self.paused?: () -> bool
+    def self.pause: [T] () { () -> T } -> T
+    def self.capture_before_purge: (singleton(ActiveRecord::Base) model, Array[untyped] ids) -> void
+    def self.track_instance: (ActiveRecord::Base record) -> ActiveRecord::Base?
+    def self.sync_changesets!: (Array[Changeset?] | Changeset? changesets) -> void
+    def self.sync_changeset!: (Changeset? changeset) -> void
+    def self.sync_records!: (singleton(ActiveRecord::Base) model, Array[untyped] ids, ?seq: Integer?) -> void
+    def self.catch_up_all!: (?limit: Integer?) -> Hash[String, { changesets: Integer, refreshed: Integer, last_seq: Integer }]
+    def self.rebuild_all!: (?batch_size: Integer) -> Hash[String, Integer]
+    def self.digest: (untyped record) -> untyped
+    def self.update: (untyped model, untyped record_id, untyped attributes, seq: untyped, ?validate: bool) -> untyped
+    def self.insert: (untyped model, untyped record_id, untyped attributes, seq: untyped, ?validate: bool) -> untyped
+    def self.delete: (untyped model, untyped record_id) -> untyped
+    def self.check!: (untyped record) -> untyped
+
+    private
+
+    def self.touched_in_changesets: (Array[Changeset] changesets) -> Hash[singleton(ActiveRecord::Base), Array[untyped]]
+    def self.dispatch_sync: (Hash[singleton(ActiveRecord::Base), Array[untyped]] touched, Hash[singleton(ActiveRecord::Base), Array[Hash[String, untyped]]] captured, seq: Integer?) -> void
+    def self.sync_now: (Hash[singleton(ActiveRecord::Base), Array[untyped]] touched, Hash[singleton(ActiveRecord::Base), Array[Hash[String, untyped]]] captured, seq: Integer?) -> void
   end
 end

@@ -204,6 +204,7 @@ module Retcon
       end
 
       def purge_model_records(model, ids, changeset, mode:, destroy:)
+        Projection.capture_before_purge(model, ids)
         purge_incident_edges(model, ids, changeset, mode:)
         model.delete_sidecar_rows(ids) if model.respond_to?(:delete_sidecar_rows)
         delete_live_rows(model, ids, destroy:)

@@ -26,6 +26,12 @@ module Retcon
     # Creates a 1-to-1 non-durable sidecar table excluded from pg_dump backups and version history.
     def create_retcon_sidecar: (untyped table, ?id_type: untyped?, ?table_name: untyped?, ?unlogged: bool) ?{ (untyped) -> untyped } -> untyped
 
+    # Creates the watermark table tracking applied_seq cursors for persisted projections.
+    def create_retcon_projections: () -> untyped
+
+    # Creates a persisted projection read-model table.
+    def create_retcon_projection: (untyped table, ?id: untyped, ?unlogged: bool) ?{ (untyped) -> untyped } -> untyped
+
     # Versions a live table: creates its history table, adds the live columns Retcon keeps, and installs the trigger
     # that marks rows written outside Retcon as dirty. id_type: the live table's primary key type.
     def version_table: (untyped table, ?id_type: untyped?) -> untyped

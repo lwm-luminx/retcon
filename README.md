@@ -31,6 +31,10 @@ Retcon::Redaction.field(venue, :phone, actor: staff, reason: 'privacy')  # scrub
   each in a changeset with an actor, a base version and a place in one global order.
 - **Live tables stay fast.** They are a projection of history, written in the same transaction, so reads don't
   change and any live row can be rebuilt from history.
+- **Declarative persisted projections and computed columns.** Build proactive read-model tables
+  (`Retcon::Projection::Model`, synchronous in the same transaction or `:deferred` via `applied_seq` cursors, single or
+  composite keys, `rebuild!` and `verify`) and computed columns directly on versioned models (`computed`), kept in sync
+  across edits, proposals, reverts, redactions and Right to be Forgotten.
 - **Changesets group changes.** A direct edit is an applied changeset; a proposal is an unapplied one, reviewed before
   it applies, like a pull request. A policy you write decides who commits and who proposes.
 - **Field-level conflicts.** A stale edit or proposal conflicts only on fields someone else changed since its base.

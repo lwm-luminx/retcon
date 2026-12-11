@@ -28,6 +28,8 @@ module Retcon
       end
     end
 
+    include Projection::Computed
+
     included do
       prepend Grouping
 
@@ -80,6 +82,7 @@ module Retcon
           snapshot = retcon_history.applied.where(record_id:, op: 'tombstone').order(seq: :desc).first&.value || {}
           Projection.insert(self, record_id, snapshot.merge(state['attributes']), seq: state['seq'], validate: false)
         end
+        Projection.sync_records!(self, [record_id], seq: state['seq'])
         state
       end
 
@@ -138,6 +141,7 @@ module Retcon
       end
       self.class.retcon_history.write(changeset, rows, applied: true)
       retcon_fix_digest
+      Projection.track_instance(self)
       result
     end
 
@@ -161,6 +165,7 @@ module Retcon
       end
       self.class.retcon_history.write(changeset, rows, applied: true)
       retcon_fix_digest
+      Projection.track_instance(self)
       @retcon_base = nil
       result
     end

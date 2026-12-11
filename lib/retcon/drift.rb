@@ -100,6 +100,7 @@ module Retcon
                            retcon_dirty: false)
         end
       end
+      Projection.sync_changeset!(changeset)
       changeset
     end
 
@@ -130,6 +131,7 @@ module Retcon
         { record_id: id, op: 'tombstone', field: nil, value: attributes, base_seq: nil }
       end
       model.retcon_history.write(changeset, rows, applied: true)
+      Projection.sync_changeset!(changeset)
       changeset
     end
 

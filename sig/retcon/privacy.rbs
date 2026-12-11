@@ -115,6 +115,8 @@ module Retcon
 
       private
 
+      def collect_projection_exclusions: (singleton(ActiveRecord::Base) proj, untyped add) -> void
+      def projection_backup_exposure: (singleton(ActiveRecord::Base) proj, Array[String] excluded) -> BackupExposure?
       def collect_model_exclusions: (singleton(ActiveRecord::Base) model, untyped add) -> void
       def model_backup_exposures: (singleton(ActiveRecord::Base) model, Array[String] excluded) -> Array[BackupExposure]
       def live_backup_exposures: (singleton(ActiveRecord::Base) model, Array[String] excluded, Array[String] unshredded, Array[String] erasable) -> Array[BackupExposure]

@@ -2,6 +2,11 @@
 
 ## 0.2.0 (unreleased)
 
+- `Retcon::Projection`: declarative persisted projections (`Retcon::Projection::Model` with `watches`, `compute`,
+  single or composite keys, synchronous in-transaction updates or `:deferred` cursor `catch_up!` via
+  `create_retcon_projections` / `create_retcon_projection`, `pause`, `rebuild!`, `verify`, and `Retcon::Privacy`
+  backup exclusion/audit integration) and proactive computed columns on versioned models (`Retcon::Model.computed`,
+  `retcon_recompute!`, `retcon_verify_computed`).
 - `Retcon::Privacy`: declare personal data in models (`personal_data` with `kind:`, `shred:`, `retain:`, and in-place
   `erase: :nullify | :sentinel | :shred | :none`), non-durable sidecar tables (`create_retcon_sidecar` with optional
   `unlogged: true`, and `sidecar_data` automatically excluded from `pg_dump` backups and version history), Right to be

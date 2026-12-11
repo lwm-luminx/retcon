@@ -128,6 +128,7 @@ module Retcon
         changeset.update!(state: 'applied', committer:, applied_seq: seq, applied_at: Time.current,
                           decided_at: Time.current)
         plan.each { |step| apply_step(changeset, step, seq) }
+        Projection.sync_changeset!(changeset)
         changeset.update!(metadata: changeset.metadata.merge('skipped' => conflicts.map(&:to_h))) if conflicts.any?
         Retcon.instrument(:changeset_applied, changeset:)
         { changeset:, conflicts: }

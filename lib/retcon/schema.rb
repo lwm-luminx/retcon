@@ -91,6 +91,29 @@ module Retcon
       end
     end
 
+    # Creates the watermark table tracking applied_seq cursors for persisted projections (Retcon::Projection::Model).
+    def create_retcon_projections
+      create_table :retcon_projections, id: false do |t|
+        t.string :name, null: false, primary_key: true
+        t.bigint :last_seq, null: false, default: 0
+        t.datetime :rebuilt_at
+        t.timestamps
+      end
+    end
+
+    # Creates a persisted projection read-model table (with retcon_seq and updated_at columns). Pass id: :uuid,
+    # id: :string, or id: false (for composite-key projections); pass unlogged: true for UNLOGGED cache tables.
+    def create_retcon_projection(table, id: :bigint, unlogged: false)
+      create_table table, id: do |t|
+        yield t if block_given?
+        t.bigint :retcon_seq, null: false, default: 0 unless t.columns.any? { |c| c.name.to_s == 'retcon_seq' }
+        t.datetime :updated_at, null: false unless t.columns.any? { |c| c.name.to_s == 'updated_at' }
+      end
+      return unless unlogged
+
+      reversible { |dir| dir.up { execute "ALTER TABLE #{quote_table_name(table)} SET UNLOGGED" } }
+    end
+
     # Versions a live table: creates its history table, adds the live columns Retcon keeps, and installs the trigger
     # that marks rows written outside Retcon as dirty. id_type: the live table's primary key type.
     def version_table(table, id_type: nil)

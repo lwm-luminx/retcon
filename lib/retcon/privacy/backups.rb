@@ -24,6 +24,7 @@ module Retcon
         add = ->(table, source, note) { seen[table] ||= BackupExclusion.new(table:, source:, note:) }
         add.call(Shred::TABLE, :shred_keys, 'Crypto-shredding keys')
         models.each_value { |model| collect_model_exclusions(model, add) }
+        Projection.models.each_value { |proj| collect_projection_exclusions(proj, add) }
         extra_backup_exclusions.each { |table, note| add.call(table, :explicit, note) }
         seen.values
       end
@@ -38,11 +39,11 @@ module Retcon
       end
 
       # Lists backed-up tables that hold unshredded personal data, Right to be Forgotten rows/references, redactable
-      # version history, or editor identities (retcon_actors), unless the model opted in with
-      # `data_policy allow_unshredded_backup: true` or excluded the table.
+      # version history, derived personal data projections, or editor identities (retcon_actors).
       def backup_audit(include_actors: true)
         excluded = backup_excluded_tables
         exposures = models.values.flat_map { |model| model_backup_exposures(model, excluded) }
+        exposures.concat(Projection.models.values.filter_map { |proj| projection_backup_exposure(proj, excluded) })
         if include_actors && Retcon.models.any? && !excluded.include?(Actor.table_name)
           exposures << BackupExposure.new(
             table: Actor.table_name, kind: :redactable_actors, fields: %w[ref_type ref_id name],
@@ -53,6 +54,32 @@ module Retcon
       end
 
       private
+
+      def collect_projection_exclusions(proj, add)
+        defn = proj.projection_definition
+        return unless defn && defn.backup == false
+
+        add.call(proj.table_name, proj.projection_name, defn.note || 'Derived projection table')
+      end
+
+      def projection_backup_exposure(proj, excluded)
+        defn = proj.projection_definition
+        return nil if defn.nil? || defn.allow_unshredded_backup || excluded.include?(proj.table_name)
+
+        sensitive_sources = defn.watchers.filter_map do |watcher|
+          src = watcher.source_model
+          next unless src.respond_to?(:privacy_entries)
+          next unless src.privacy_entries.any? || src.privacy_subjects.any?(&:erases?)
+
+          src.table_name
+        end.uniq
+        return nil if sensitive_sources.empty?
+
+        BackupExposure.new(
+          table: proj.table_name, kind: :derived_personal_data, fields: sensitive_sources,
+          reason: "#{proj.projection_name} caches data derived from privacy-managed tables in backups"
+        )
+      end
 
       def collect_model_exclusions(model, add)
         model.privacy_sidecar_tables.each { |sidecar| add.call(sidecar, model.name, 'Non-durable sidecar table') }

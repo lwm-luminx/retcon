@@ -493,6 +493,8 @@ module Retcon
   module Model
     extend ::ActiveSupport::Concern
 
+    include ::Retcon::Projection::Computed
+
     module Grouping
     end
 
@@ -776,6 +778,12 @@ module Retcon
 
       sig { params(include_actors: T::Boolean).returns(T::Array[::Retcon::Privacy::BackupExposure]) }
       def backup_audit(include_actors: T.unsafe(nil)); end
+
+      sig { params(proj: T.class_of(::ActiveRecord::Base), add: T.untyped).void }
+      def collect_projection_exclusions(proj, add); end
+
+      sig { params(proj: T.class_of(::ActiveRecord::Base), excluded: T::Array[::String]).returns(T.nilable(::Retcon::Privacy::BackupExposure)) }
+      def projection_backup_exposure(proj, excluded); end
 
       sig { params(model: T.class_of(::ActiveRecord::Base), add: T.untyped).void }
       def collect_model_exclusions(model, add); end
@@ -1124,35 +1132,297 @@ end
 
 module Retcon
   module Projection
-    sig { params(record: T.untyped).returns(T.untyped) }
-    def self.digest(record); end
+    class Watcher
+      sig { returns(T.untyped) }
+      def source; end
+
+      sig { returns(T.untyped) }
+      def key_spec; end
+
+      sig { params(source: T.untyped, key_spec: T.untyped).void }
+      def initialize(source:, key_spec:); end
+
+      sig { returns(T.nilable(T.class_of(::ActiveRecord::Base))) }
+      def source_model; end
+
+      sig { returns(::String) }
+      def source_name; end
+
+      sig { params(record_ids: T::Array[T.untyped], composite: T::Boolean, captured: T::Array[T::Hash[::String, T.untyped]]).returns(T::Array[T.untyped]) }
+      def keys_for(record_ids, composite: T.unsafe(nil), captured: T.unsafe(nil)); end
+
+      sig { params(composite: T::Boolean).returns(T::Array[T.untyped]) }
+      def all_keys(composite: T.unsafe(nil)); end
+
+      sig { params(model: T.class_of(::ActiveRecord::Base), record_ids: T::Array[T.untyped], col: ::String, composite: T::Boolean, captured: T::Array[T::Hash[::String, T.untyped]]).returns(T::Array[T.untyped]) }
+      def column_keys(model, record_ids, col, composite:, captured:); end
+
+      sig { params(model: T.class_of(::ActiveRecord::Base), record_ids: T::Array[T.untyped], col: ::String).returns(T::Array[T.untyped]) }
+      def history_column_values(model, record_ids, col); end
+
+      sig { params(model: T.class_of(::ActiveRecord::Base), record_ids: T::Array[T.untyped], cols: T::Array[::String], captured: T::Array[T::Hash[::String, T.untyped]]).returns(T::Array[T::Array[T.untyped]]) }
+      def tuple_keys(model, record_ids, cols, captured:); end
+
+      sig { params(model: T.class_of(::ActiveRecord::Base), record_ids: T::Array[T.untyped], extractor: T.untyped, composite: T::Boolean, captured: T::Array[T::Hash[::String, T.untyped]]).returns(T::Array[T.untyped]) }
+      def proc_keys(model, record_ids, extractor, composite:, captured:); end
+
+      sig { params(model: T.class_of(::ActiveRecord::Base), record_ids: T::Array[T.untyped]).returns(T::Array[T::Hash[::String, T.untyped]]) }
+      def history_snapshots(model, record_ids); end
+
+      sig { params(raw: T.untyped, composite: T::Boolean).returns(T::Array[T.untyped]) }
+      def normalize_proc_result(raw, composite:); end
+    end
+
+    class Cursor < ::ActiveRecord::Base
+      sig { returns(T::Boolean) }
+      def self.available?; end
+
+      sig { params(projection_name: ::String).returns(::Integer) }
+      def self.seq_for(projection_name); end
+
+      sig { params(projection_name: ::String, seq: ::Integer, rebuilt_at: T.nilable(T.any(::Time, ::ActiveSupport::TimeWithZone))).returns(T.untyped) }
+      def self.advance!(projection_name, seq, rebuilt_at: T.unsafe(nil)); end
+    end
+
+    class Definition
+      MODES = T.let(T.unsafe(nil), T::Array[::Symbol])
+
+      sig { returns(T.class_of(::ActiveRecord::Base)) }
+      def model; end
+
+      sig { returns(::Symbol) }
+      def mode; end
+
+      sig { returns(T::Array[::String]) }
+      def key_columns; end
+
+      sig { returns(T::Boolean) }
+      def backup; end
+
+      sig { returns(T::Boolean) }
+      def allow_unshredded_backup; end
+
+      sig { returns(T.nilable(::String)) }
+      def note; end
+
+      sig { returns(T::Array[::Retcon::Projection::Watcher]) }
+      def watchers; end
+
+      sig { returns(T.untyped) }
+      def scopes_proc; end
+
+      sig { returns(T.untyped) }
+      def compute_proc; end
+
+      sig { params(model: T.class_of(::ActiveRecord::Base), mode: T.any(::Symbol, ::String), key: T.untyped, backup: T.untyped, allow_unshredded_backup: T::Boolean, note: T.nilable(::String), scopes: T.untyped).void }
+      def initialize(model, mode: T.unsafe(nil), key: T.unsafe(nil), backup: T.unsafe(nil), allow_unshredded_backup: T.unsafe(nil), note: T.unsafe(nil), scopes: T.unsafe(nil)); end
+
+      sig { returns(T::Boolean) }
+      def composite_key?; end
+
+      sig { returns(T::Boolean) }
+      def sync?; end
+
+      sig { returns(T::Boolean) }
+      def deferred?; end
+
+      sig { params(source: T.untyped, key: T.untyped, blk: T.untyped).returns(T::Array[::Retcon::Projection::Watcher]) }
+      def watches(source, key: T.unsafe(nil), &blk); end
+
+      sig { params(blk: T.untyped).returns(T.untyped) }
+      def scopes(&blk); end
+
+      sig { params(blk: T.untyped).returns(T.untyped) }
+      def compute(&blk); end
+
+      sig { void }
+      def validate!; end
+
+      sig { params(model: T.class_of(::ActiveRecord::Base)).returns(T.any(::String, ::Symbol)) }
+      def default_model_key(model); end
+    end
+
+    module Model
+      extend ::ActiveSupport::Concern
+
+      module ClassMethods
+        sig { returns(T.nilable(::Retcon::Projection::Definition)) }
+        def projection_definition; end
+
+        sig { params(arg0: T.nilable(::Retcon::Projection::Definition)).returns(T.nilable(::Retcon::Projection::Definition)) }
+        def projection_definition=(arg0); end
+
+        sig { params(mode: T.any(::Symbol, ::String), key: T.untyped, backup: T.untyped, allow_unshredded_backup: T::Boolean, note: T.nilable(::String), scopes: T.untyped, blk: T.untyped).returns(T.class_of(::ActiveRecord::Base)) }
+        def projection(mode: T.unsafe(nil), key: T.unsafe(nil), backup: T.unsafe(nil), allow_unshredded_backup: T.unsafe(nil), note: T.unsafe(nil), scopes: T.unsafe(nil), &blk); end
+
+        sig { returns(::String) }
+        def projection_name; end
+
+        sig { returns(::Integer) }
+        def cursor_seq; end
+
+        sig { returns(::Integer) }
+        def lag; end
+
+        sig { params(keys: T.untyped, seq: T.nilable(::Integer)).returns(::Integer) }
+        def refresh!(keys, seq: T.unsafe(nil)); end
+
+        sig { params(limit: T.nilable(::Integer)).returns(T.untyped) }
+        def catch_up!(limit: T.unsafe(nil)); end
+
+        sig { params(batch_size: ::Integer).returns(::Integer) }
+        def rebuild!(batch_size: T.unsafe(nil)); end
+
+        sig { params(sample: ::Integer).returns(T::Array[[T.untyped, T.nilable(::String), T.untyped, T.untyped]]) }
+        def verify(sample: T.unsafe(nil)); end
+
+        sig { params(touched_by_model: T::Hash[T.class_of(::ActiveRecord::Base), T::Array[T.untyped]], captured_by_model: T::Hash[T.class_of(::ActiveRecord::Base), T::Array[T::Hash[::String, T.untyped]]]).returns(T::Array[T.untyped]) }
+        def keys_for_changes(touched_by_model, captured_by_model = T.unsafe(nil)); end
+
+        sig { returns(::Retcon::Projection::Definition) }
+        def require_projection!; end
+
+        sig { returns(::Integer) }
+        def current_head_seq; end
+
+        sig { params(keys: T.untyped, defn: ::Retcon::Projection::Definition).returns(T::Array[T.untyped]) }
+        def normalize_keys(keys, defn); end
+
+        sig { params(keys: T.untyped, defn: ::Retcon::Projection::Definition).returns(T::Array[T.untyped]) }
+        def wrap_key_list(keys, defn); end
+
+        sig { params(key: T.untyped, defn: ::Retcon::Projection::Definition).returns(T.untyped) }
+        def cast_key(key, defn); end
+
+        sig { params(defn: ::Retcon::Projection::Definition, key: T.untyped).returns(T::Hash[::String, T.untyped]) }
+        def key_attributes(defn, key); end
+
+        sig { params(defn: ::Retcon::Projection::Definition, key: T.untyped, seq: ::Integer, now: T.any(::Time, ::ActiveSupport::TimeWithZone)).void }
+        def persist_projected_key(defn, key, seq, now); end
+
+        sig { params(key_hash: T::Hash[::String, T.untyped], computed: T::Hash[T.any(::Symbol, ::String), T.untyped], seq: ::Integer, now: T.any(::Time, ::ActiveSupport::TimeWithZone)).returns(T::Hash[::String, T.untyped]) }
+        def build_upsert_payload(key_hash, computed, seq, now); end
+
+        sig { params(defn: ::Retcon::Projection::Definition, changeset_ids: T::Array[T.untyped]).returns(T::Array[T.untyped]) }
+        def keys_from_changeset_ids(defn, changeset_ids); end
+
+        sig { params(defn: ::Retcon::Projection::Definition).returns(T::Array[T.untyped]) }
+        def candidate_keys(defn); end
+
+        sig { params(defn: ::Retcon::Projection::Definition).returns(T::Array[T.untyped]) }
+        def existing_keys(defn); end
+
+        sig { params(defn: ::Retcon::Projection::Definition, row: ::ActiveRecord::Base).returns(T::Array[[T.untyped, T.nilable(::String), T.untyped, T.untyped]]) }
+        def verify_row(defn, row); end
+      end
+    end
+
+    module Computed
+      extend ::ActiveSupport::Concern
+
+      class Field
+        sig { returns(::String) }
+        def column; end
+
+        sig { returns(T::Array[::Retcon::Projection::Watcher]) }
+        def watchers; end
+
+        sig { returns(T.untyped) }
+        def compute_proc; end
+
+        sig { params(column: ::String, watchers: T::Array[::Retcon::Projection::Watcher], compute_proc: T.untyped).void }
+        def initialize(column:, watchers:, compute_proc:); end
+      end
+
+      module ClassMethods
+        sig { returns(T::Hash[::String, ::Retcon::Projection::Computed::Field]) }
+        def retcon_computed_fields; end
+
+        sig { params(arg0: T::Hash[::String, ::Retcon::Projection::Computed::Field]).returns(T::Hash[::String, ::Retcon::Projection::Computed::Field]) }
+        def retcon_computed_fields=(arg0); end
+
+        sig { params(column: T.any(::Symbol, ::String), watches: T.untyped, blk: T.untyped).returns(T.class_of(::ActiveRecord::Base)) }
+        def computed(column, watches: T.unsafe(nil), &blk); end
+
+        sig { params(ids: T.untyped, batch_size: ::Integer).returns(::Integer) }
+        def retcon_recompute!(ids = T.unsafe(nil), batch_size: T.unsafe(nil)); end
+
+        sig { params(sample: ::Integer).returns(T::Array[[T.untyped, ::String, T.untyped, T.untyped]]) }
+        def retcon_verify_computed(sample: T.unsafe(nil)); end
+
+        sig { params(touched_by_model: T::Hash[T.class_of(::ActiveRecord::Base), T::Array[T.untyped]], captured_by_model: T::Hash[T.class_of(::ActiveRecord::Base), T::Array[T::Hash[::String, T.untyped]]]).returns(T::Array[T.untyped]) }
+        def retcon_computed_ids_for(touched_by_model, captured_by_model = T.unsafe(nil)); end
+
+        sig { params(watches: T.untyped).returns(T::Array[::Retcon::Projection::Watcher]) }
+        def parse_computed_watchers(watches); end
+
+        sig { params(records: T::Array[::ActiveRecord::Base]).returns(::Integer) }
+        def recompute_records(records); end
+
+        sig { params(instance: T.nilable(::ActiveRecord::Base), updates: T::Hash[::String, T.untyped]).void }
+        def sync_in_memory_record(instance, updates); end
+      end
+    end
+
+    sig { returns(T::Hash[::String, T.class_of(::ActiveRecord::Base)]) }
+    def self.models; end
+
+    sig { returns(T::Array[T.class_of(::ActiveRecord::Base)]) }
+    def self.computed_models; end
+
+    sig { params(klass: T.class_of(::ActiveRecord::Base)).returns(T.nilable(T::Array[T.class_of(::ActiveRecord::Base)])) }
+    def self.register_computed(klass); end
+
+    sig { returns(T::Boolean) }
+    def self.paused?; end
+
+    sig { params(blk: T.untyped).returns(T.untyped) }
+    def self.pause(&blk); end
+
+    sig { params(model: T.class_of(::ActiveRecord::Base), ids: T::Array[T.untyped]).void }
+    def self.capture_before_purge(model, ids); end
+
+    sig { params(record: ::ActiveRecord::Base).returns(T.nilable(::ActiveRecord::Base)) }
+    def self.track_instance(record); end
+
+    sig { params(changesets: T.any(T::Array[T.nilable(::Retcon::Changeset)], T.nilable(::Retcon::Changeset))).void }
+    def self.sync_changesets!(changesets); end
+
+    sig { params(changeset: T.nilable(::Retcon::Changeset)).void }
+    def self.sync_changeset!(changeset); end
+
+    sig { params(model: T.class_of(::ActiveRecord::Base), ids: T::Array[T.untyped], seq: T.nilable(::Integer)).void }
+    def self.sync_records!(model, ids, seq: T.unsafe(nil)); end
+
+    sig { params(limit: T.nilable(::Integer)).returns(T::Hash[::String, T.untyped]) }
+    def self.catch_up_all!(limit: T.unsafe(nil)); end
+
+    sig { params(batch_size: ::Integer).returns(T::Hash[::String, ::Integer]) }
+    def self.rebuild_all!(batch_size: T.unsafe(nil)); end
 
     sig { params(record: T.untyped).returns(T.untyped) }
-    def digest(record); end
+    def self.digest(record); end
 
     sig { params(model: T.untyped, record_id: T.untyped, attributes: T.untyped, seq: T.untyped, validate: T::Boolean).returns(T.untyped) }
     def self.update(model, record_id, attributes, seq:, validate: T.unsafe(nil)); end
 
     sig { params(model: T.untyped, record_id: T.untyped, attributes: T.untyped, seq: T.untyped, validate: T::Boolean).returns(T.untyped) }
-    def update(model, record_id, attributes, seq:, validate: T.unsafe(nil)); end
-
-    sig { params(model: T.untyped, record_id: T.untyped, attributes: T.untyped, seq: T.untyped, validate: T::Boolean).returns(T.untyped) }
     def self.insert(model, record_id, attributes, seq:, validate: T.unsafe(nil)); end
-
-    sig { params(model: T.untyped, record_id: T.untyped, attributes: T.untyped, seq: T.untyped, validate: T::Boolean).returns(T.untyped) }
-    def insert(model, record_id, attributes, seq:, validate: T.unsafe(nil)); end
 
     sig { params(model: T.untyped, record_id: T.untyped).returns(T.untyped) }
     def self.delete(model, record_id); end
 
-    sig { params(model: T.untyped, record_id: T.untyped).returns(T.untyped) }
-    def delete(model, record_id); end
-
     sig { params(record: T.untyped).returns(T.untyped) }
     def self.check!(record); end
 
-    sig { params(record: T.untyped).returns(T.untyped) }
-    def check!(record); end
+    sig { params(changesets: T::Array[::Retcon::Changeset]).returns(T::Hash[T.class_of(::ActiveRecord::Base), T::Array[T.untyped]]) }
+    def self.touched_in_changesets(changesets); end
+
+    sig { params(touched: T::Hash[T.class_of(::ActiveRecord::Base), T::Array[T.untyped]], captured: T::Hash[T.class_of(::ActiveRecord::Base), T::Array[T::Hash[::String, T.untyped]]], seq: T.nilable(::Integer)).void }
+    def self.dispatch_sync(touched, captured, seq:); end
+
+    sig { params(touched: T::Hash[T.class_of(::ActiveRecord::Base), T::Array[T.untyped]], captured: T::Hash[T.class_of(::ActiveRecord::Base), T::Array[T::Hash[::String, T.untyped]]], seq: T.nilable(::Integer)).void }
+    def self.sync_now(touched, captured, seq:); end
   end
 end
 
@@ -1392,6 +1662,12 @@ module Retcon
 
     sig { params(table: T.untyped, id_type: T.untyped, table_name: T.untyped, unlogged: T::Boolean, blk: T.untyped).returns(T.untyped) }
     def create_retcon_sidecar(table, id_type: T.unsafe(nil), table_name: T.unsafe(nil), unlogged: T.unsafe(nil), &blk); end
+
+    sig { returns(T.untyped) }
+    def create_retcon_projections; end
+
+    sig { params(table: T.untyped, id: T.untyped, unlogged: T::Boolean, blk: T.untyped).returns(T.untyped) }
+    def create_retcon_projection(table, id: T.unsafe(nil), unlogged: T.unsafe(nil), &blk); end
 
     sig { params(table: T.untyped, id_type: T.untyped).returns(T.untyped) }
     def version_table(table, id_type: T.unsafe(nil)); end

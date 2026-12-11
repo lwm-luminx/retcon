@@ -75,9 +75,20 @@ includes `Retcon::Privacy::Model`; `Model.shred_preload(records)`, `Model.shred_
 `decrypt(blob, context:)`, `shredded?(blob)`, `preload(blobs)`, `cached { }`, `key_encryption_key=`,
 `previous_key_encryption_keys=`, `rewrap!(batch_size: 500)`.
 
+## Retcon::Projection
+
+`Projection.pause { }`, `Projection.catch_up_all!(limit: nil)`, `Projection.rebuild_all!(batch_size: 500)`,
+`Projection.models`, `Projection.computed_models`. In a model that includes `Retcon::Projection::Model`:
+`projection(mode: :sync, key: nil, backup: true, allow_unshredded_backup: false, note: nil, scopes: nil) { watches ...; compute ... }`,
+`Model.refresh!(keys, seq: nil)`, `Model.catch_up!(limit: nil)`, `Model.lag`, `Model.cursor_seq`,
+`Model.rebuild!(batch_size: 500)`, `Model.verify(sample: 100)`. In a `Retcon::Model`:
+`computed(column, watches: nil) { |record| ... }`, `Model.retcon_recompute!(ids = nil, batch_size: 500)`,
+`Model.retcon_verify_computed(sample: 100)`.
+
 ## Retcon::Schema (migrations)
 
 `create_retcon_shred_keys`, `create_retcon_sidecar(table, id_type: nil, table_name: nil, unlogged: false) { |t| }`,
+`create_retcon_projections`, `create_retcon_projection(table, id: :bigint, unlogged: false) { |t| }`,
 `create_retcon_tables`, `version_table(table, id_type: nil)`, `add_retcon_dirty_trigger(table)`.
 
 ## Errors
