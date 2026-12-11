@@ -5,7 +5,8 @@ module RetconSpec
   class Schema < ActiveRecord::Migration[7.1]
     include Retcon::Schema
 
-    TABLES = %w[retcon_links retcon_events retcon_venues links events venues retcon_changesets retcon_actors].freeze
+    TABLES = %w[notes picks login_events retcon_shred_keys retcon_notes retcon_links retcon_events retcon_venues links
+                events venues retcon_changesets retcon_actors].freeze
 
     def self.create!
       drop!
@@ -16,7 +17,9 @@ module RetconSpec
       conn = ActiveRecord::Base.connection
       TABLES.each { |t| conn.execute("DROP TABLE IF EXISTS #{t} CASCADE") }
       conn.execute('DROP SEQUENCE IF EXISTS retcon_seq')
-      %w[venues events links].each { |t| conn.execute("DROP FUNCTION IF EXISTS retcon_mark_dirty_#{t}() CASCADE") }
+      %w[venues events links notes].each do |t|
+        conn.execute("DROP FUNCTION IF EXISTS retcon_mark_dirty_#{t}() CASCADE")
+      end
     end
 
     def change
@@ -48,6 +51,24 @@ module RetconSpec
         t.timestamps
       end
       add_index :links, %i[subject_type subject_id predicate object_type object_id], unique: true
+      create_retcon_shred_keys
+      create_table :notes, id: :uuid do |t|
+        t.text :body
+        t.text :summary
+        t.string :author
+        t.timestamps
+      end
+      create_table :picks do |t|
+        t.string :user_id, null: false
+        t.string :audience_id, null: false
+        t.text :tag_ref
+        t.timestamps
+      end
+      create_table :login_events do |t|
+        t.string :ip_address
+        t.timestamps
+      end
+      version_table :notes
       version_table :venues
       version_table :events
       version_table :links

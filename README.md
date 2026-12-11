@@ -42,6 +42,9 @@ Retcon::Redaction.field(venue, :phone, actor: staff, reason: 'privacy')  # scrub
   before anything builds on them.
 - **Redaction.** Scrub a value from every version, pseudonymize an editor, or run a deletion request. Salted
   commitments keep history verifiable after the value is gone.
+- **Privacy metadata and crypto-shredding.** Declare each field's kind of personal data, retention and backup rule
+  next to the model; shredded fields are encrypted under their owner's key, and deleting the key makes every copy
+  unreadable, backups and history included.
 - **Edges.** Graph edges (subject, predicate, object) are versioned rows that revive by triple, and removed edges
   leave the live table, so [graph_query](https://github.com/lwm-luminx/graph_query) walks only live ones.
 

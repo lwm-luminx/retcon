@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0 (unreleased)
+
+- `Retcon::Privacy`: declare personal data in models (`personal_data` with a kind, shred, retention and note;
+  `data_policy backup: false`), and read it back: `catalog`, `pg_dump_exclusions`, `sweep!` for Duration retentions,
+  `report` as Markdown.
+- `Retcon::Shred`: crypto-shredding with one AES-256-GCM key per owner and scope (`create_retcon_shred_keys`),
+  optional key wrapping, `cached`/`preload` for decrypt-and-match, `shred_backfill!` for existing rows.
+
 ## 0.1.0 (unreleased)
 
 The first working release.

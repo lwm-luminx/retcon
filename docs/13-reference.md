@@ -46,9 +46,21 @@
 `retcon_triple(subject:, predicate:, object:, discriminator: nil)`, `link!(subject, predicate, object, attributes)`,
 `unlink!(subject, predicate, object)`, `retcon_identity(subject, predicate, object)`.
 
+## Retcon::Privacy
+
+`personal_data(*fields, kind:, shred: nil, retain: nil, from: :created_at, expire: :field, note: nil)` and
+`data_policy(backup: true, note: nil)` in a model that includes `Retcon::Privacy::Model`; `Model.shred_preload(records)`,
+`Model.shred_backfill!`, `#shred!`. `Privacy.catalog(kind: nil)`, `Privacy.backup_excluded_tables`,
+`Privacy.pg_dump_exclusions(schema: 'public')`, `Privacy.sweep!(now:)`, `Privacy.report(kind: nil)`, `Privacy.kinds`.
+
+## Retcon::Shred
+
+`key_for(owner, scope: nil, create: true)`, `shred(owner, scope: :all)`, `encrypt(value, key, context:)`,
+`decrypt(blob, context:)`, `shredded?(blob)`, `preload(blobs)`, `cached { }`, `key_encryption_key=`.
+
 ## Retcon::Schema (migrations)
 
-`create_retcon_tables`, `version_table(table, id_type: nil)`, `add_retcon_dirty_trigger(table)`.
+`create_retcon_shred_keys`, `create_retcon_tables`, `version_table(table, id_type: nil)`, `add_retcon_dirty_trigger(table)`.
 
 ## Errors
 

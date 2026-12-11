@@ -56,6 +56,20 @@ module Retcon
       add_index :retcon_changesets, %i[state scope]
     end
 
+    # The keys table for Retcon::Shred: one key per owner and scope. Keep its rows out of backups
+    # (Retcon::Privacy.pg_dump_exclusions), so deleting a key shreds the backup copies too.
+    def create_retcon_shred_keys
+      create_table :retcon_shred_keys, id: :uuid, default: -> { 'gen_random_uuid()' } do |t|
+        t.string :owner_type, null: false
+        t.string :owner_id, null: false
+        t.string :scope, comment: 'What the key covers for its owner (an audience id, say); null for a general key'
+        t.text :secret, null: false, comment: 'The key: r1: base64, or w1: wrapped under the key encryption key'
+        t.datetime :created_at, null: false, default: -> { 'CURRENT_TIMESTAMP' }
+      end
+      add_index :retcon_shred_keys, %i[owner_type owner_id scope], unique: true, nulls_not_distinct: true,
+                                                                   name: 'index_retcon_shred_keys_owner'
+    end
+
     # Versions a live table: creates its history table, adds the live columns Retcon keeps, and installs the trigger
     # that marks rows written outside Retcon as dirty. id_type: the live table's primary key type.
     def version_table(table, id_type: nil)
