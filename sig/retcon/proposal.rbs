@@ -1,0 +1,68 @@
+module Retcon
+  # Proposals: changesets recorded against base versions and applied later, like pull requests.
+  #
+  #   proposal = Retcon.propose(actor: member, message: 'New hours') do |p|
+  #     p.update(venue, hours: 'Tue–Sun 4pm–2am')                        # base: the version venue was loaded at
+  #     p.create(Event, venue_id: venue.id, name: 'Drag Bingo')         # id chosen now
+  #     p.destroy(old_event)
+  #   end
+  #   proposal.apply!(committer: reviewer)                                 # Retcon::Conflict if a field moved on
+  #   proposal.apply!(committer: reviewer, on_conflict: :skip)             # applies the rest, returns conflicts
+  #
+  # A proposal touches no live table until it is applied. Fields conflict only when someone else changed that same
+  # field since the proposal's base, to a different value.
+  module Proposal
+    # Records a proposal's changes.
+    class Builder
+      @rows: untyped
+
+      attr_reader rows: untyped
+
+      def initialize: () -> void
+
+      # Proposes new values for record's fields. base: the seq (or {field => seq}) the proposer saw; defaults to
+      # the version the record was loaded at. Fields go as a Hash or as keywords: p.update(venue, phone: '555').
+      def update: (untyped record, ?untyped? attributes, ?base: untyped?, **untyped fields) -> untyped
+
+      # Proposes a new record, with its id chosen now. Returns the (unsaved) record.
+      def create: (untyped model, ?untyped? attributes, **untyped fields) -> untyped
+
+      # Proposes deleting a record (a tombstone, applied later).
+      def destroy: (untyped record) -> untyped
+
+      private
+
+      def base_for: (untyped record, untyped field, untyped base) -> untyped
+    end
+
+    def self?.build: (actor: untyped, message: untyped, scope: untyped, metadata: untyped, ?parent: untyped?, ?author: untyped, ?committer: untyped?) { (untyped) -> untyped } -> untyped
+
+    def self?.write_proposed: (untyped model, untyped changeset, untyped rows) -> untyped
+
+    def self?.amend: (untyped original, by: untyped, message: untyped) ?{ (untyped) -> untyped } -> untyped
+
+    # The last row for each (record, op, field) wins: an amendment's own update replaces the original's.
+    def self?.dedupe: (untyped rows) -> untyped
+
+    # Applies a proposed changeset. Returns { changeset:, conflicts: [FieldConflict] }.
+    def self?.apply: (untyped changeset, committer: untyped, on_conflict: untyped) -> untyped
+
+    # What applying does to each record: [{model:, record_id:, rows:, conflicts:}].
+    def self?.plan: (untyped changeset) -> untyped
+
+    # The value a field merges to instead of conflicting, per its merge strategy (nil: it conflicts). :set_union keeps
+    # every element either side has, so two people tagging a venue both get their tags.
+    def self?.merge_value: (untyped model, untyped field, untyped current, untyped proposed) -> (nil | untyped)
+
+    def self?.apply_step: (untyped changeset, untyped step, untyped seq) -> untyped
+
+    # Deletes the live row and keeps it, as it is now, in the tombstone row's snapshot.
+    def self?.apply_tombstone: (untyped model, untyped record_id, untyped tombstone) -> untyped
+
+    # A merged field gets one more version, after the proposed one, holding what live now has.
+    def self?.write_merged: (untyped changeset, untyped step) -> untyped
+
+    # An id for a record that doesn't exist yet: a UUID, or the table's sequence.
+    def self?.new_id: (untyped model) -> untyped
+  end
+end

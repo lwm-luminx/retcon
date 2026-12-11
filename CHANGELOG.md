@@ -7,6 +7,9 @@
   `report` as Markdown.
 - `Retcon::Shred`: crypto-shredding with one AES-256-GCM key per owner and scope (`create_retcon_shred_keys`),
   optional key wrapping, `cached`/`preload` for decrypt-and-match, `shred_backfill!` for existing rows.
+- Types: RBS signatures in `sig/` (validated, and checked at runtime across the whole spec suite) and a Sorbet RBI in
+  `rbi/retcon.rbi` generated from them (`bin/generate-rbi`), both shipped in the gem. CI runs `bin/check-types`;
+  coverage minimums are now 97% of lines and 75% of branches.
 
 ## 0.1.0 (unreleased)
 

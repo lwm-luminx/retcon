@@ -1,0 +1,46 @@
+module Retcon
+  # Crypto-shredding: values encrypted under a key that belongs to one owner, so deleting the key makes every copy
+  # unreadable at once. See lib/retcon/shred.rb and docs/12-privacy.md.
+  module Shred
+    # A record, or a [type, id] pair.
+    type owner = ActiveRecord::Base | [String | Symbol, untyped]
+
+    PREFIX: String
+    TABLE: String
+    CIPHER: String
+
+    class Key < ActiveRecord::Base
+      def id: () -> String
+      def owner_type: () -> String
+      def owner_id: () -> String
+      def scope: () -> String?
+      def secret: () -> String
+      def raw: () -> String
+    end
+
+    self.@key_encryption_key: String?
+
+    def self.key_encryption_key: () -> String?
+    def self.key_encryption_key=: (String? key) -> String?
+    def self.key_for: (owner owner, ?scope: _ToS?, ?create: bool) -> Key?
+    def self.shred: (owner owner, ?scope: _ToS | :all | nil) -> Integer
+    def self.encrypt: (untyped value, Key key, context: String) -> String?
+    def self.decrypt: (untyped blob, context: String) -> untyped
+    def self.ciphertext?: (untyped value) -> bool
+    def self.shredded?: (untyped blob) -> bool
+    def self.key_id: (untyped blob) -> String?
+    def self.preload: (Array[untyped] blobs) -> void
+    def self.cached: [T] () { () -> T } -> T
+    def self.wrap: (String raw) -> String
+    def self.unwrap: (String secret) -> String
+    def self.identify: (owner owner) -> [String, String]
+
+    private
+
+    def self.keyring: () -> Hash[String, String?]
+    def self.aad: (String key_id, String context) -> String
+    def self.split: (String blob) -> [String, String, String, String]
+    def self.uuid_bytes: (String uuid) -> String
+    def self.bytes_uuid: (String bytes) -> String
+  end
+end

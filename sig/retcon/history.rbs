@@ -1,0 +1,57 @@
+module Retcon
+  # A versioned table's history: immutable rows, one per field set (op 'set') or lifecycle step ('create',
+  # 'tombstone', 'revive'), each in a changeset. Rows of applied changesets carry seq, their place in Retcon's global
+  # order of application; a proposal's rows wait with applied false until it is applied. Only redaction ever changes a
+  # row, and only to scrub its value and salt.
+  module History
+    LIFECYCLE: ::Array["create" | "tombstone" | "revive"]
+
+    # The current value of a field: its newest applied version.
+    Head: untyped
+
+    # The class for a model's history table (retcon_<table>).
+    def self.for: (untyped model) -> untyped
+
+    # Shared behavior of every history class.
+    class Base < ActiveRecord::Base
+      attr_reader self.live_model: untyped
+
+      def self.config: () -> untyped
+
+      # Writes version rows: [{record_id:, op:, field:, value:, base_seq:}, ...] into changeset. applied rows get
+      # the changeset's seq.
+      def self.write: (untyped changeset, untyped rows, applied: untyped) -> (nil | untyped)
+
+      # {field => Head} for a record, upcast to the current schema. Only applied rows count.
+      def self.heads: (untyped record_id) -> untyped
+
+      # The newest applied lifecycle row (create, tombstone or revive), or nil.
+      def self.lifecycle: (untyped record_id) -> untyped
+
+      # Whether history says the record exists (created or revived, and not since tombstoned).
+      def self.alive?: (untyped record_id) -> untyped
+
+      # The record as history says it is: { 'exists' => bool, 'seq' => newest seq, 'attributes' => {...} }, or nil
+      # when history has never seen it.
+      def self.state: (untyped record_id) -> (nil | ::Hash[::String, untyped])
+
+      # The newest tombstone whose snapshot contains these attributes (for reviving an edge by its triple).
+      def self.tombstone_matching: (untyped attributes) -> untyped
+
+      def live_model: () -> untyped
+
+      def redacted?: () -> untyped
+
+      # This row's value as written (nil once redacted).
+      def raw_value: () -> untyped
+
+      # [[field, value], ...] under the current schema (an upcaster may rename, split or drop the field).
+      def current_pairs: () -> (::Array[::Array[untyped]] | untyped)
+
+      def current_value: () -> untyped
+
+      # Whether the stored commitment matches the value (always true once redacted: nothing left to check).
+      def verified?: () -> (true | untyped)
+    end
+  end
+end

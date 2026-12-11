@@ -1,0 +1,49 @@
+module Retcon
+  # Who made a change. History stores only actor ids, so pseudonymizing an editor rewrites one row here and nothing in
+  # history. An actor stands for a record (a User, a device grant), or is named (an import, a system job), and an agent
+  # can act on behalf of another actor.
+  class Actor < ActiveRecord::Base
+    self.@kinds: untyped
+
+    KINDS: ::Array["user" | "device" | "import" | "research" | "system" | "untracked" | "agent"]
+
+    # An Actor for anything: an Actor, a record (found or created by type and id), or a String naming a system.
+    # kind: overrides the kind given to a new record actor (user by default, or what Retcon.kind_for says).
+    def self.resolve: (untyped thing, ?on_behalf_of: untyped?, ?kind: untyped?) -> (nil | untyped)
+
+    def self.for_record: (untyped record, ?kind: untyped?) -> untyped
+
+    # A named actor of a kind: Actor.named('import', 'facebook sync').
+    def self.named: (untyped kind, untyped name) -> untyped
+
+    # Changes no one claims: saves made with no actor set, when Retcon.allow_unattributed is on.
+    def self.system: () -> untyped
+
+    # Writes Retcon found but didn't make (Retcon::Drift).
+    def self.untracked: () -> untyped
+
+    # Kind for a new record actor: set Retcon::Actor.kinds = { 'VenueDeviceGrant' => 'device' }.
+    attr_writer self.kinds: untyped
+
+    def self.kinds: () -> untyped
+
+    def self.kind_for: (untyped record) -> untyped
+
+    private
+
+    def self.identity: (kind: untyped, ?ref_type: untyped?, ?ref_id: untyped?, ?name: untyped?, ?on_behalf_of_id: untyped?) -> untyped
+
+    public
+
+    # The record this actor stands for, if it still does.
+    def record: () -> untyped
+
+    def redacted?: () -> untyped
+
+    # How to show this actor: its pseudonym once redacted.
+    def label: () -> untyped
+
+    # Replaces identity with a stable pseudonym; every edit stays and stays grouped under this actor.
+    def pseudonymize!: (?pseudonym: ::String) -> untyped
+  end
+end

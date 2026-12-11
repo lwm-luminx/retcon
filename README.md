@@ -76,6 +76,7 @@ The specs need a PostgreSQL database:
 createdb retcon_test
 RETCON_DATABASE_URL=postgres:///retcon_test bundle exec rspec
 bundle exec rubocop
+bin/check-types      # RBS (sig/) validated and checked at runtime in every spec; RBI (rbi/) generated from it, Sorbet
 bin/build-docs site   # the guide, from docs/*.md (needs pandoc)
 ```
 

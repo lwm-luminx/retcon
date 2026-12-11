@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Checks retcon's types: the RBS in sig/ is valid against its dependencies' RBS, every spec runs with RBS runtime
+# type checking of Retcon (so the signatures match what the code really takes and returns), rbi/retcon.rbi is
+# generated from that RBS, and Sorbet accepts it. Needs RETCON_DATABASE_URL, like the specs.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+bundle exec rbs collection install --frozen
+bundle exec rbs -I sig validate
+RBS_TEST_TARGET='Retcon,Retcon::*' RBS_TEST_OPT='-I sig' RBS_TEST_LOGLEVEL=error RBS_TEST_RAISE=true \
+  RUBYOPT='-rbundler/setup -rrbs/test/setup' bundle exec rspec
+bundle exec bin/generate-rbi --check
+bundle exec srb tc --no-config --typed=strict rbi/retcon.rbi spec/sorbet/dependencies.rbi

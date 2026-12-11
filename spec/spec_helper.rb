@@ -5,7 +5,7 @@ require 'simplecov'
 SimpleCov.start do
   skip '/spec/'
   enable_coverage :branch
-  minimum_coverage line: 85
+  minimum_coverage line: 97, branch: 75
 end
 
 require 'retcon'

@@ -1,0 +1,129 @@
+# VCS-style history for Active Record on PostgreSQL.
+#
+# Every versioned table gets a history table of immutable field-level versions. Live tables stay where they are and
+# stay as fast as they were: they are a projection of history, written in the same transaction, and can be rebuilt
+# from it. Changes are grouped in changesets with an actor; a proposal is a changeset that hasn't been applied yet.
+#
+#   class Venue < ApplicationRecord
+#     include Retcon::Model
+#   end
+#
+#   Retcon.as(current_user) { venue.update!(name: 'The Eagle') }        # an applied changeset, attributed
+#   proposal = Retcon.propose(actor: member) { |p| p.update(venue, phone: '555-0100') }
+#   proposal.apply!(committer: reviewer)                                   # or reject!, amend
+#   Retcon.revert_actor(vandal, actor: staff)                              # drops their changes, keeps later work
+#
+# See README.md and docs/.
+module Retcon
+  # Anything an actor can be resolved from: an Actor, or any record (a User, a device).
+  type actorish = Actor | ActiveRecord::Base
+  # Decides whether an edit commits, becomes a proposal or is refused.
+  type policy = ^(Actor actor, ActiveRecord::Base record, Hash[String, [untyped, untyped]] changes) -> (:commit | :propose | :deny)
+
+  # Every model that includes Retcon::Model, by name.
+  self.@models: Hash[String, singleton(ActiveRecord::Base)]
+
+  class Error < StandardError
+  end
+
+  # A model or table isn't set up for Retcon (missing history table or columns).
+  class NotVersioned < Error
+  end
+
+  # A changeset can't move to the state asked for (applying a rejected proposal, say).
+  class InvalidState < Error
+  end
+
+  # The policy refused a change.
+  class Denied < Error
+  end
+
+  # Fields changed by someone else since the base version the edit started from.
+  class Conflict < Error
+    @conflicts: untyped
+
+    attr_reader conflicts: untyped
+
+    # conflicts: [Retcon::FieldConflict, ...]
+    def initialize: (untyped conflicts) -> void
+  end
+
+  # A record would be invalid after applying a changeset to it.
+  class Invalid < Error
+    @record: untyped
+
+    attr_reader record: untyped
+
+    def initialize: (untyped record) -> void
+  end
+
+  # One field that conflicts: what the edit expected (its base), what is there now, and what the edit wanted.
+  FieldConflict: untyped
+
+  # Columns Retcon keeps on every versioned live table.
+  LIVE_COLUMNS: ::Array["retcon_seq" | "retcon_digest" | "retcon_dirty"]
+
+  # Decides whether an edit made with Retcon.edit commits, becomes a proposal or is refused:
+  #   Retcon.policy = ->(actor, record, changes) { actor.trusted? ? :commit : :propose }
+  # changes: {field => [from, to]}. Returns :commit, :propose or :deny. Defaults to :commit.
+  attr_writer self.policy: policy?
+
+  def self.policy: () -> policy
+
+  # Whether saves with no actor set (Retcon.as) are allowed; they are attributed to Actor.system. Defaults to true.
+  attr_writer self.allow_unattributed: bool?
+
+  def self.allow_unattributed?: () -> bool
+
+  # Runs the block with actor as the author of every change made in it. actor: an Actor, or any record (a User,
+  # a device), which gets an Actor of its own. on_behalf_of: who an agent acts for.
+  def self.as: [T] (actorish actor, ?on_behalf_of: actorish?) { () -> T } -> T
+
+  # The actor changes are attributed to right now (nil outside Retcon.as).
+  def self.actor: () -> Actor?
+
+  # Groups every change made in the block into one applied changeset, in one database transaction. Returns the
+  # Changeset (nil if nothing changed).
+  def self.changeset: (?actor: actorish?, ?message: String?, ?scope: String?, ?kind: String, ?metadata: Hash[String | Symbol, untyped]) { () -> untyped } -> Changeset?
+
+  # Opens a proposal: the block gets a Proposal::Builder to record updates, creates and destroys without touching
+  # live tables. Returns the proposed Changeset.
+  def self.propose: (?actor: actorish?, ?message: String?, ?scope: String?, ?metadata: Hash[String | Symbol, untyped]) { (Proposal::Builder) -> untyped } -> Changeset
+
+  # Edits a record through the policy: commits, opens a proposal, or raises Denied. Returns the Changeset.
+  def self.edit: (ActiveRecord::Base record, Hash[String | Symbol, untyped] attributes, ?actor: actorish?, ?message: String?, ?base: Integer?) -> Changeset?
+
+  # Reverts changesets: see Retcon::Revert.
+  def self.revert: (Changeset | Array[Changeset] changesets, actor: actorish, ?message: String?) -> untyped
+
+  # Reverts every applied changeset an actor authored (since a time, in a scope): see Retcon::Revert.
+  def self.revert_actor: (actorish target, actor: actorish, ?since: (Time | ActiveSupport::TimeWithZone)?, ?scope: String?, ?message: String?) -> untyped
+
+  # Writes in the block skip history (bulk fixes, migrations). The dirty trigger still marks the rows, so the next
+  # Retcon::Drift sweep records them as untracked changes; use Retcon::Bulk to keep attribution instead.
+  def self.bypass: [T] () { () -> T } -> T
+
+  # Checks that history rebuilds the live rows: compares a sample of live rows' versioned fields with what history
+  # says. Returns mismatches as [[record_id, field, live, history], ...]; empty means they agree.
+  def self.verify: (singleton(ActiveRecord::Base) model, ?sample: Integer) -> Array[[untyped, String?, untyped, untyped]]
+
+  # Runs the block with model callbacks for side effects told it is a replay (approval, revert, rebuild).
+  def self.replaying?: () -> bool
+
+  # Publishes an event (proposal_opened, changeset_applied, proposal_rejected, revert_conflict, redacted) as
+  # "<name>.retcon" through ActiveSupport::Notifications.
+  def self.instrument: (Symbol | String name, ?Hash[Symbol, untyped] payload) -> untyped
+
+  # Subscribes to a Retcon event: Retcon.on(:proposal_opened) { |changeset| route(changeset) }.
+  def self.on: (Symbol | String name) { (Changeset?) -> void } -> untyped
+
+  # Every model that includes Retcon::Model, by name.
+  def self.models: () -> Hash[String, singleton(ActiveRecord::Base)]
+
+  def self.model_for: (String | Symbol name) -> singleton(ActiveRecord::Base)
+
+  def self.connection: () -> ActiveRecord::ConnectionAdapters::AbstractAdapter
+
+  # The next number in Retcon's global order of application.
+  def self.next_seq: () -> Integer
+end

@@ -13,7 +13,7 @@ Gem::Specification.new do |spec|
                      'changes that keep later good work, and redaction. PostgreSQL.'
   spec.license = 'MIT'
   spec.required_ruby_version = '>= 3.3'
-  spec.files = Dir['lib/**/*', 'docs/*.md', 'README.md', 'CHANGELOG.md', 'LICENSE.txt']
+  spec.files = Dir['lib/**/*', 'sig/**/*.rbs', 'rbi/**/*.rbi', 'docs/*.md', 'README.md', 'CHANGELOG.md', 'LICENSE.txt']
   spec.require_paths = ['lib']
   spec.metadata['rubygems_mfa_required'] = 'true'
   spec.homepage = 'https://github.com/lwm-luminx/retcon'

@@ -1,0 +1,179 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Writes rbi/retcon.rbi, Sorbet's view of retcon, from the RBS signatures in sig/: one source of types for both.
+# bin/generate-rbi --check fails (for CI) when rbi/retcon.rbi is out of date.
+require 'fileutils'
+require 'rbs'
+
+# Converts RBS declarations to RBI: Sorbet's sigs for the same methods, constants and type aliases.
+module RbiFromRbs
+  module_function
+
+  # Every declaration in sig/, with type names resolved to absolute ones, in file order.
+  def declarations
+    loader = RBS::EnvironmentLoader.new(core_root: nil)
+    loader.add(path: Pathname(File.expand_path('../sig', __dir__)))
+    env = RBS::Environment.from_loader(loader).resolve_type_names
+    sources = []
+    env.each_rbs_source { |source| sources << source }
+    sources.sort_by { |source| source.buffer.name.to_s }.flat_map(&:declarations)
+  end
+
+  def type(node) # rubocop:disable Metrics
+    case node
+    when RBS::Types::Bases::Any, RBS::Types::Bases::Top, RBS::Types::Interface, RBS::Types::Variable,
+         RBS::Types::Bases::Bottom, RBS::Types::Proc, RBS::Types::Record, RBS::Types::Bases::Void then 'T.untyped'
+    when RBS::Types::Bases::Bool then 'T::Boolean'
+    when RBS::Types::Bases::Nil then 'NilClass'
+    when RBS::Types::Bases::Self then 'T.self_type'
+    when RBS::Types::Bases::Instance then 'T.attached_class'
+    when RBS::Types::Bases::Class then 'T::Class[T.anything]'
+    when RBS::Types::Optional then nilable(type(node.type))
+    when RBS::Types::Union then union(node.types)
+    when RBS::Types::Literal then node.literal.class.name
+    when RBS::Types::Tuple then "[#{node.types.map { |x| type(x) }.join(', ')}]"
+    when RBS::Types::ClassSingleton then "T.class_of(#{name(node.name)})"
+    when RBS::Types::Alias then alias_name(node.name)
+    when RBS::Types::ClassInstance then instance(node)
+    end || 'T.untyped'
+  end
+
+  def instance(node)
+    base = name(node.name)
+    args = node.args.map { |x| type(x) }
+    case base
+    when '::Array', 'Array' then "T::Array[#{args.first || 'T.untyped'}]"
+    when '::Hash', 'Hash' then "T::Hash[#{args[0] || 'T.untyped'}, #{args[1] || 'T.untyped'}]"
+    else base
+    end
+  end
+
+  def union(types)
+    nils, rest = types.partition { |x| x.is_a?(RBS::Types::Bases::Nil) }
+    mapped = rest.map { |x| type(x) }.uniq
+    inner = mapped.size == 1 ? mapped.first : "T.any(#{mapped.join(', ')})"
+    inner = 'T.untyped' if mapped.include?('T.untyped')
+    nils.empty? ? inner : nilable(inner)
+  end
+
+  def nilable(inner) = inner == 'T.untyped' ? inner : "T.nilable(#{inner})"
+
+  def name(type_name) = type_name.to_s.delete_prefix('::').then { |x| x.empty? ? 'Object' : "::#{x}" }
+
+  def alias_name(type_name)
+    parts = type_name.to_s.delete_prefix('::').split('::')
+    (parts[0..-2] + [camel(parts.last)]).join('::').then { |x| "::#{x}" }
+  end
+
+  def camel(text) = text.split('_').map(&:capitalize).join
+
+  def params(func, block)
+    list = []
+    func.required_positionals.each_with_index { |p, i| list << [p.name || :"arg#{i}", type(p.type), ''] }
+    func.optional_positionals.each_with_index do |p, i|
+      list << [p.name || :"opt#{i}", type(p.type), ' = T.unsafe(nil)']
+    end
+    list << [func.rest_positionals.name || :args, type(func.rest_positionals.type), :rest] if func.rest_positionals
+    func.required_keywords.each { |k, p| list << [k, type(p.type), :key] }
+    func.optional_keywords.each { |k, p| list << [k, type(p.type), :okey] }
+    list << [func.rest_keywords.name || :opts, type(func.rest_keywords.type), :krest] if func.rest_keywords
+    list << [:blk, 'T.untyped', :block] if block
+    list
+  end
+
+  def signature(list, returns)
+    ret = returns == :void ? 'void' : "returns(#{returns})"
+    return "sig { #{ret} }" if list.empty?
+
+    "sig { params(#{list.map { |n, t, _| "#{n}: #{t}" }.join(', ')}).#{ret} }"
+  end
+
+  def definition(prefix, method_name, list)
+    args = list.map do |n, _, kind|
+      case kind
+      when :rest then "*#{n}"
+      when :key then "#{n}:"
+      when :okey then "#{n}: T.unsafe(nil)"
+      when :krest then "**#{n}"
+      when :block then "&#{n}"
+      else "#{n}#{kind}"
+      end
+    end
+    "def #{prefix}#{method_name}#{"(#{args.join(', ')})" unless args.empty?}; end"
+  end
+
+  def method_lines(member, indent)
+    overload = member.overloads.first.method_type
+    list = params(overload.type, overload.block)
+    returned = overload.type.return_type.is_a?(RBS::Types::Bases::Void) ? :void : type(overload.type.return_type)
+    prefixes = case member.kind
+               when :singleton then ['self.']
+               when :singleton_instance then ['self.', '']
+               else ['']
+               end
+    prefixes.flat_map { |pre| [signature(list, returned), definition(pre, member.name, list), ''] }
+            .map { |x| "#{indent}#{x}".rstrip }
+  end
+
+  def member_lines(member, indent)
+    case member
+    when RBS::AST::Members::MethodDefinition then method_lines(member, indent)
+    when RBS::AST::Members::AttrReader, RBS::AST::Members::AttrAccessor, RBS::AST::Members::AttrWriter
+      attr_lines(member, indent)
+    when RBS::AST::Members::Include then ["#{indent}include #{name(member.name)}", '']
+    when RBS::AST::Members::Extend then ["#{indent}extend #{name(member.name)}", '']
+    when RBS::AST::Declarations::Base then decl_lines(member, indent)
+    else []
+    end
+  end
+
+  def attr_lines(member, indent)
+    prefix = member.kind == :singleton ? 'self.' : ''
+    t = type(member.type)
+    lines = []
+    unless member.is_a?(RBS::AST::Members::AttrWriter)
+      lines += ["sig { returns(#{t}) }", "def #{prefix}#{member.name}; end", '']
+    end
+    unless member.is_a?(RBS::AST::Members::AttrReader)
+      lines += ["sig { params(value: #{t}).returns(#{t}) }", "def #{prefix}#{member.name}=(value); end", '']
+    end
+    lines.map { |x| "#{indent}#{x}".rstrip }
+  end
+
+  def decl_lines(decl, indent = '')
+    case decl
+    when RBS::AST::Declarations::Module, RBS::AST::Declarations::Class
+      head = decl.is_a?(RBS::AST::Declarations::Class) ? 'class' : 'module'
+      sup = decl.is_a?(RBS::AST::Declarations::Class) && decl.super_class ? " < #{name(decl.super_class.name)}" : ''
+      body = decl.members.flat_map { |m| member_lines(m, "#{indent}  ") }
+      body.pop while body.last == ''
+      ["#{indent}#{head} #{decl.name.name}#{sup}", *body, "#{indent}end", '']
+    when RBS::AST::Declarations::Constant
+      ["#{indent}#{decl.name.name} = T.let(T.unsafe(nil), #{type(decl.type)})", '']
+    when RBS::AST::Declarations::TypeAlias
+      ["#{indent}#{camel(decl.name.name.to_s)} = T.type_alias { #{type(decl.type)} }", '']
+    else []
+    end
+  end
+
+  def rbi
+    header = ['# typed: strong', '# frozen_string_literal: true', '',
+              '# Generated by bin/generate-rbi from sig/ (RBS). Edit the RBS, then run bin/generate-rbi.', '']
+    body = declarations.flat_map { |x| decl_lines(x) }
+    body.pop while body.last == ''
+    "#{(header + body).join("\n")}\n"
+  end
+end
+
+target = File.expand_path('../rbi/retcon.rbi', __dir__)
+output = RbiFromRbs.rbi
+if ARGV.include?('--check')
+  next_output = File.exist?(target) ? File.read(target) : ''
+  abort 'rbi/retcon.rbi is out of date: run bin/generate-rbi' unless next_output == output
+  puts 'rbi/retcon.rbi is up to date'
+else
+  FileUtils.mkdir_p(File.dirname(target))
+  File.write(target, output)
+  puts "wrote #{target}"
+end

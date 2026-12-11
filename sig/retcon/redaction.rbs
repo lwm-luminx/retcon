@@ -1,0 +1,30 @@
+module Retcon
+  # Removing what history must not keep (privacy requests, DMCA, the right to be forgotten). The one place Retcon
+  # changes history rows: it deletes their value and salt and keeps the commitment, so history still verifies but the
+  # value is gone and a short one (a phone number) can't be guessed back from the commitment.
+  #
+  #   Retcon::Redaction.field(venue, :phone, actor: staff, reason: 'privacy request', remedy: nil)
+  #   Retcon::Redaction.editor(actor, by: staff, reason: 'account deleted')
+  #   Retcon::Redaction.erase(actor, by: deletion_job, reason: 'deletion request')
+  #
+  # Every redaction is a changeset (kind redaction) recording who, when, why and which rows: never what.
+  module Redaction
+    KEEP: untyped
+
+    # Scrubs a field's values from every version (applied or proposed) of a record and from its tombstone
+    # snapshots. value: only versions holding this value (default: every version). remedy: the live value afterwards
+    # (written as a new version, so a rebuild lands on it); Redaction::KEEP leaves live alone (when the live value
+    # is already clean). Returns the redaction changeset.
+    def self?.field: (untyped record, untyped field, actor: untyped, reason: untyped, ?value: untyped, ?remedy: untyped?) -> untyped
+
+    # Replaces an editor's identity with a pseudonym. Their edits stay, grouped under the pseudonym for audit and
+    # revert.
+    def self?.editor: (untyped target, by: untyped, reason: untyped) -> untyped
+
+    # An automated personal deletion request: reverts the requester's own changes, scrubs the values they wrote,
+    # and pseudonymizes them. Anything else that may hold their data (later edits by others to the same fields)
+    # comes back as a review proposal instead of being touched: a request can't wipe other people's work.
+    # Returns the Revert::Result with the redaction changeset added: { revert:, review:, flagged:, redaction: }.
+    def self?.erase: (untyped target, by: untyped, reason: untyped) -> untyped
+  end
+end
