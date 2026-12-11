@@ -1,0 +1,26 @@
+# retcon (v0.2.0)
+
+> VCS-style field-level version history for Active Record models on PostgreSQL: attributed changesets, reviewable proposals, field-level conflict detection, targeted actor reverts that preserve later edits, and verifiable redaction.
+
+- Documentation: https://lwm-luminx.github.io/retcon/
+- Source repository: https://github.com/lwm-luminx/retcon
+- RubyGems package: https://rubygems.org/gems/retcon
+- License: MIT (Love Wins Media, Inc.)
+- Install: `gem 'retcon'`
+
+## Documentation Sections
+
+- [Getting started](https://lwm-luminx.github.io/retcon/#getting-started) ([source](https://github.com/lwm-luminx/retcon/blob/main/docs/01-getting-started.md))
+- [Models](https://lwm-luminx.github.io/retcon/#models) ([source](https://github.com/lwm-luminx/retcon/blob/main/docs/02-models.md))
+- [Changesets and actors](https://lwm-luminx.github.io/retcon/#changesets-and-actors) ([source](https://github.com/lwm-luminx/retcon/blob/main/docs/03-changesets-and-actors.md))
+- [Conflicts](https://lwm-luminx.github.io/retcon/#conflicts) ([source](https://github.com/lwm-luminx/retcon/blob/main/docs/04-conflicts.md))
+- [Proposals](https://lwm-luminx.github.io/retcon/#proposals) ([source](https://github.com/lwm-luminx/retcon/blob/main/docs/05-proposals.md))
+- [Reverts](https://lwm-luminx.github.io/retcon/#reverts) ([source](https://github.com/lwm-luminx/retcon/blob/main/docs/06-reverts.md))
+- [Drift and bulk writes](https://lwm-luminx.github.io/retcon/#drift) ([source](https://github.com/lwm-luminx/retcon/blob/main/docs/07-drift.md))
+- [Redaction](https://lwm-luminx.github.io/retcon/#redaction) ([source](https://github.com/lwm-luminx/retcon/blob/main/docs/08-redaction.md))
+- [Edges](https://lwm-luminx.github.io/retcon/#edges) ([source](https://github.com/lwm-luminx/retcon/blob/main/docs/09-edges.md))
+- [Schema evolution](https://lwm-luminx.github.io/retcon/#schema-evolution) ([source](https://github.com/lwm-luminx/retcon/blob/main/docs/10-schema-evolution.md))
+- [Internals](https://lwm-luminx.github.io/retcon/#internals) ([source](https://github.com/lwm-luminx/retcon/blob/main/docs/11-internals.md))
+- [Privacy, sidecars, backups and right to be forgotten](https://lwm-luminx.github.io/retcon/#privacy) ([source](https://github.com/lwm-luminx/retcon/blob/main/docs/12-privacy.md))
+- [Declarative projections and computed columns](https://lwm-luminx.github.io/retcon/#projections) ([source](https://github.com/lwm-luminx/retcon/blob/main/docs/13-projections.md))
+- [Reference](https://lwm-luminx.github.io/retcon/#reference) ([source](https://github.com/lwm-luminx/retcon/blob/main/docs/14-reference.md))
