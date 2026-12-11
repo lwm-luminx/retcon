@@ -2,6 +2,8 @@
 
 [![CI](https://github.com/lwm-luminx/retcon/actions/workflows/ci.yml/badge.svg)](https://github.com/lwm-luminx/retcon/actions/workflows/ci.yml)
 [![Gem](https://img.shields.io/gem/v/retcon.svg)](https://rubygems.org/gems/retcon)
+[![Guide](https://img.shields.io/badge/guide-lwm--luminx.github.io-1d4ed8)](https://lwm-luminx.github.io/retcon/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE.txt)
 
 **Retroactive continuity for Active Record:** change the past without breaking the story.
 
