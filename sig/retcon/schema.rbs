@@ -14,11 +14,17 @@ module Retcon
     # The history table for a live table.
     def self.history_table: (untyped table) -> ::String
 
+    # The default non-durable sidecar table for a live table.
+    def self.sidecar_table: (untyped table) -> ::String
+
     def create_retcon_tables: () -> untyped
 
     # The keys table for Retcon::Shred: one key per owner and scope. Keep its rows out of backups
     # (Retcon::Privacy.pg_dump_exclusions), so deleting a key shreds the backup copies too.
     def create_retcon_shred_keys: () -> untyped
+
+    # Creates a 1-to-1 non-durable sidecar table excluded from pg_dump backups and version history.
+    def create_retcon_sidecar: (untyped table, ?id_type: untyped?, ?table_name: untyped?, ?unlogged: bool) ?{ (untyped) -> untyped } -> untyped
 
     # Versions a live table: creates its history table, adds the live columns Retcon keeps, and installs the trigger
     # that marks rows written outside Retcon as dirty. id_type: the live table's primary key type.

@@ -76,28 +76,52 @@ module Retcon
         counts
       end
 
-      # The owner's key for a scope, made if it doesn't exist (create: false returns nil instead). owner: a record,
-      # or [type, id]. scope: anything with to_s (an audience id), or nil for the owner's one general key.
-      def key_for(owner, scope: nil, create: true)
+      # Builds a composite scope string when a purpose prefix is given ("tribes:aud_1", or "tribes" when unscoped).
+      def compose_scope(scope = nil, purpose: nil)
+        return scope&.to_s if purpose.nil?
+
+        scope.nil? ? purpose.to_s : "#{purpose}:#{scope}"
+      end
+
+      # The owner's key for a scope (and optional purpose), made if it doesn't exist (create: false returns nil
+      # instead). owner: a record, or [type, id]. scope: anything with to_s (an audience id), or nil.
+      def key_for(owner, scope: nil, purpose: nil, create: true)
         type, id = identify(owner)
-        scope = scope&.to_s
-        found = Key.find_by(owner_type: type, owner_id: id, scope:)
+        full_scope = compose_scope(scope, purpose:)
+        found = Key.find_by(owner_type: type, owner_id: id, scope: full_scope)
         return found if found || !create
 
         secret = wrap(SecureRandom.random_bytes(32))
-        Key.insert_all([{ owner_type: type, owner_id: id, scope:, secret: }],
+        Key.insert_all([{ owner_type: type, owner_id: id, scope: full_scope, secret: }],
                        unique_by: :index_retcon_shred_keys_owner)
-        Key.find_by!(owner_type: type, owner_id: id, scope:)
+        Key.find_by!(owner_type: type, owner_id: id, scope: full_scope)
       end
 
-      # Deletes an owner's keys: one scope, every scope (scope: :all, the default) or the general key (scope: nil).
-      # Every value encrypted under them is unreadable from now on, wherever it was copied. Returns how many keys.
-      def shred(owner, scope: :all)
+      # Deletes an owner's keys: one scope, one purpose across every scope (purpose: :tribes), one purpose in one scope
+      # (scope: aud_id, purpose: :tribes), every key (scope: :all, the default) or the general key (scope: nil).
+      def shred(owner, scope: :all, purpose: nil)
         type, id = identify(owner)
-        keys = Key.where(owner_type: type, owner_id: id)
-        keys = keys.where(scope: scope&.to_s) unless scope == :all
+        keys = scoped_keys_relation(Key.where(owner_type: type, owner_id: id), scope:, purpose:)
         count = keys.delete_all
-        Retcon.instrument(:shredded, owner_type: type, owner_id: id, scope:, keys: count) if count.positive?
+        if count.positive?
+          Context.state[:shred_keyring]&.clear
+          Retcon.instrument(:shredded, owner_type: type, owner_id: id, scope:, purpose:, keys: count)
+        end
+        count
+      end
+
+      # Deletes the keys embedded in the given ciphertexts (rs1:...). Returns how many keys were deleted.
+      def shred_blobs(blobs)
+        return 0 unless Retcon.connection.data_source_exists?(TABLE)
+
+        ids = Array(blobs).filter_map { |b| key_id(b) }.uniq
+        return 0 if ids.empty?
+
+        count = Key.where(id: ids).delete_all
+        if count.positive?
+          Context.state[:shred_keyring]&.clear
+          Retcon.instrument(:shredded, key_ids: ids, keys: count)
+        end
         count
       end
 
@@ -187,6 +211,19 @@ module Retcon
       end
 
       private
+
+      def scoped_keys_relation(keys, scope:, purpose:)
+        if purpose && scope == :all
+          prefix = Key.sanitize_sql_like(purpose.to_s)
+          keys.where(scope: purpose.to_s).or(keys.where('scope LIKE ?', "#{prefix}:%"))
+        elsif purpose
+          keys.where(scope: compose_scope(scope, purpose:))
+        elsif scope == :all
+          keys
+        else
+          keys.where(scope: scope&.to_s)
+        end
+      end
 
       def keyring = Context.state[:shred_keyring] || {}
 

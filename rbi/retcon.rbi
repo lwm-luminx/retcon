@@ -546,7 +546,9 @@ module Retcon
 
     Retention = T.type_alias { T.nilable(T.any(::ActiveSupport::Duration, ::String)) }
 
-    BackupMode = T.type_alias { T.any(T::Boolean, Symbol) }
+    BackupMode = T.type_alias { T.any(T::Boolean, ::Symbol) }
+
+    EraseMode = T.type_alias { Symbol }
 
     SubjectAction = T.type_alias { Symbol }
 
@@ -555,6 +557,8 @@ module Retcon
     DEFAULT_KINDS = T.let(T.unsafe(nil), T::Array[::Symbol])
 
     BACKUP_MODES = T.let(T.unsafe(nil), T::Array[::Retcon::Privacy::BackupMode])
+
+    ERASE_MODES = T.let(T.unsafe(nil), T::Array[::Symbol])
 
     SUBJECT_ACTIONS = T.let(T.unsafe(nil), T::Array[::Symbol])
 
@@ -580,11 +584,20 @@ module Retcon
       sig { returns(Symbol) }
       def expire; end
 
+      sig { returns(::Retcon::Privacy::EraseMode) }
+      def erase; end
+
+      sig { returns(T.untyped) }
+      def sentinel; end
+
+      sig { returns(T.nilable(::String)) }
+      def sidecar; end
+
       sig { returns(T.nilable(::String)) }
       def note; end
 
-      sig { params(model: T.class_of(::ActiveRecord::Base), field: ::String, kind: ::Symbol, shred: T.nilable(::Retcon::Privacy::ShredSpec), retain: ::Retcon::Privacy::Retention, from: ::Symbol, expire: Symbol, note: T.nilable(::String)).void }
-      def initialize(model:, field:, kind:, shred:, retain:, from:, expire:, note:); end
+      sig { params(model: T.class_of(::ActiveRecord::Base), field: ::String, kind: ::Symbol, shred: T.nilable(::Retcon::Privacy::ShredSpec), retain: ::Retcon::Privacy::Retention, from: ::Symbol, expire: Symbol, erase: ::Retcon::Privacy::EraseMode, sentinel: T.untyped, sidecar: T.nilable(::String), note: T.nilable(::String)).void }
+      def initialize(model:, field:, kind:, shred:, retain:, from:, expire:, erase:, sentinel:, sidecar:, note:); end
 
       sig { returns(::String) }
       def table; end
@@ -594,6 +607,9 @@ module Retcon
 
       sig { returns(T::Boolean) }
       def shredded?; end
+
+      sig { returns(T::Boolean) }
+      def sidecar?; end
 
       sig { returns(T::Boolean) }
       def swept?; end
@@ -663,6 +679,9 @@ module Retcon
       sig { returns(T::Boolean) }
       def erases?; end
 
+      sig { returns(T::Boolean) }
+      def erases_plaintext?; end
+
       sig { returns(T::Hash[::Symbol, T.untyped]) }
       def to_h; end
     end
@@ -715,6 +734,9 @@ module Retcon
       def nullified; end
 
       sig { returns(T::Hash[::String, ::Integer]) }
+      def scrubbed; end
+
+      sig { returns(T::Hash[::String, ::Integer]) }
       def custom; end
 
       sig { returns(::Integer) }
@@ -729,8 +751,8 @@ module Retcon
       sig { returns(T::Boolean) }
       def subject_deleted; end
 
-      sig { params(subject_type: ::String, subject_id: ::String, scope: T.nilable(::String), deleted: T::Hash[::String, ::Integer], nullified: T::Hash[::String, ::Integer], custom: T::Hash[::String, ::Integer], shredded_keys: ::Integer, changeset: T.nilable(::Retcon::Changeset), authored: T.untyped, subject_deleted: T::Boolean).void }
-      def initialize(subject_type:, subject_id:, scope:, deleted:, nullified:, custom:, shredded_keys:, changeset:, authored:, subject_deleted:); end
+      sig { params(subject_type: ::String, subject_id: ::String, scope: T.nilable(::String), deleted: T::Hash[::String, ::Integer], nullified: T::Hash[::String, ::Integer], scrubbed: T::Hash[::String, ::Integer], custom: T::Hash[::String, ::Integer], shredded_keys: ::Integer, changeset: T.nilable(::Retcon::Changeset), authored: T.untyped, subject_deleted: T::Boolean).void }
+      def initialize(subject_type:, subject_id:, scope:, deleted:, nullified:, scrubbed:, custom:, shredded_keys:, changeset:, authored:, subject_deleted:); end
     end
 
     module Backups
@@ -765,6 +787,113 @@ module Retcon
       def live_backup_exposures(model, excluded, unshredded, erasable); end
     end
 
+    module Sidecar
+      extend ::ActiveSupport::Concern
+
+      module Registry
+      end
+
+      module ClassMethods
+        sig { returns(T::Hash[::String, T.class_of(::ActiveRecord::Base)]) }
+        def privacy_sidecars; end
+
+        sig { params(arg0: T::Hash[::String, T.class_of(::ActiveRecord::Base)]).returns(T::Hash[::String, T.class_of(::ActiveRecord::Base)]) }
+        def privacy_sidecars=(arg0); end
+
+        sig { params(fields: T.any(::Symbol, ::String), kind: T.any(::Symbol, ::String), table: T.nilable(T.any(::Symbol, ::String)), retain: ::Retcon::Privacy::Retention, from: ::Symbol, expire: ::Symbol, note: T.nilable(::String)).returns(T::Hash[::String, ::Retcon::Privacy::Entry]) }
+        def sidecar_data(*fields, kind:, table: T.unsafe(nil), retain: T.unsafe(nil), from: T.unsafe(nil), expire: T.unsafe(nil), note: T.unsafe(nil)); end
+
+        sig { returns(T::Array[::String]) }
+        def privacy_sidecar_tables; end
+
+        sig { params(sidecar_table: T.any(::Symbol, ::String)).returns(T.class_of(::ActiveRecord::Base)) }
+        def privacy_sidecar_class(sidecar_table = T.unsafe(nil)); end
+
+        sig { params(sidecar_table: T.nilable(T.any(::Symbol, ::String))).returns(T::Array[::String]) }
+        def sidecar_fields(sidecar_table = T.unsafe(nil)); end
+
+        sig { params(records: T::Array[T.untyped]).returns(T::Array[T.untyped]) }
+        def sidecar_preload(records); end
+
+        sig { params(ids: T::Array[T.untyped]).returns(::Integer) }
+        def delete_sidecar_rows(ids); end
+
+        sig { params(fields: T::Array[T.any(::Symbol, ::String)], kind: T.any(::Symbol, ::String), expire: ::Symbol).returns(::Symbol) }
+        def validate_sidecar_options!(fields, kind:, expire:); end
+
+        sig { params(sidecar_table: ::String).returns(T.class_of(::ActiveRecord::Base)) }
+        def ensure_sidecar_class(sidecar_table); end
+
+        sig { params(sidecar_table: ::String, field: ::String).returns(::Symbol) }
+        def define_sidecar_accessors(sidecar_table, field); end
+      end
+
+      sig { returns(::Integer) }
+      def wipe_sidecar!; end
+
+      sig { returns(NilClass) }
+      def retcon_sidecar_reset; end
+
+      sig { params(sidecar_table: ::String, row: T.nilable(::ActiveRecord::Base)).returns(T.nilable(::ActiveRecord::Base)) }
+      def retcon_sidecar_cache_set(sidecar_table, row); end
+
+      sig { params(sidecar_table: ::String).returns(T.nilable(::ActiveRecord::Base)) }
+      def retcon_sidecar_row(sidecar_table); end
+
+      sig { params(sidecar_table: ::String, field: ::String).returns(T.untyped) }
+      def retcon_sidecar_read(sidecar_table, field); end
+
+      sig { params(sidecar_table: ::String, field: ::String, value: T.untyped).returns(T.untyped) }
+      def retcon_sidecar_write(sidecar_table, field, value); end
+
+      sig { void }
+      def retcon_sidecar_flush; end
+
+      sig { params(sidecar_table: ::String, changes: T::Hash[::String, T.untyped]).void }
+      def flush_one_sidecar(sidecar_table, changes); end
+
+      sig { params(klass: T.class_of(::ActiveRecord::Base), sidecar_table: ::String, existing: T.nilable(::ActiveRecord::Base), merged: T::Hash[::String, T.untyped]).returns(T.nilable(::ActiveRecord::Base)) }
+      def upsert_sidecar_row(klass, sidecar_table, existing, merged); end
+
+      sig { returns(NilClass) }
+      def retcon_sidecar_destroy; end
+    end
+
+    module Scrub
+      sig { params(owner: ::Retcon::Shred::Owner, scope: T.untyped, purpose: T.untyped).returns(::Integer) }
+      def crypto_wipe!(owner, scope: T.unsafe(nil), purpose: T.unsafe(nil)); end
+
+      sig { params(model: T.class_of(::ActiveRecord::Base), ids: T::Array[T.untyped], scope: T.untyped).returns(::Integer) }
+      def crypto_wipe_records!(model, ids, scope: T.unsafe(nil)); end
+
+      sig { params(record: ::ActiveRecord::Base, actor: T.nilable(::Retcon::Actorish), reason: ::String).returns(T.nilable(::Retcon::Changeset)) }
+      def scrub_record!(record, actor:, reason: T.unsafe(nil)); end
+
+      sig { params(targets: T.untyped, actor: T.nilable(::Retcon::Actorish), reason: ::String, model: T.nilable(T.class_of(::ActiveRecord::Base)), scope: T.untyped).returns(T.nilable(::Retcon::Changeset)) }
+      def scrub_records!(targets, actor:, reason: T.unsafe(nil), model: T.unsafe(nil), scope: T.unsafe(nil)); end
+
+      sig { returns(T::Array[::Symbol]) }
+      def declared_purposes; end
+
+      sig { params(model: T.class_of(::ActiveRecord::Base), ids: T::Array[T.untyped], fields: T::Array[::String]).returns(T::Array[::String]) }
+      def collect_record_blobs(model, ids, fields); end
+
+      sig { params(model: T.class_of(::ActiveRecord::Base), ids: T::Array[T.untyped], scope: T.untyped).returns(::Integer) }
+      def shred_owned_record_keys(model, ids, scope:); end
+
+      sig { params(keys: T.untyped, scope: T.untyped).returns(T.untyped) }
+      def filter_record_key_scopes(keys, scope); end
+
+      sig { params(targets: T.untyped, model: T.nilable(T.class_of(::ActiveRecord::Base))).returns([T.nilable(T.class_of(::ActiveRecord::Base)), T::Array[T.untyped]]) }
+      def resolve_scrub_targets(targets, model); end
+
+      sig { params(model: T.class_of(::ActiveRecord::Base), ids: T::Array[T.untyped], changeset: T.nilable(::Retcon::Changeset), scope: T.untyped).void }
+      def apply_field_scrubs(model, ids, changeset, scope:); end
+
+      sig { params(changeset: ::Retcon::Changeset, reason: ::String, model: T.class_of(::ActiveRecord::Base), ids: T::Array[T.untyped]).void }
+      def finalize_scrub_changeset(changeset, reason:, model:, ids:); end
+    end
+
     module Forget
       AUTHORED_MODES = T.let(T.unsafe(nil), T::Array[::Symbol])
 
@@ -782,6 +911,9 @@ module Retcon
       sig { params(target_table: T.any(T.class_of(::ActiveRecord::Base), ::Symbol, ::String), subject: T.nilable(T.any(T.class_of(::ActiveRecord::Base), ::Symbol, ::String))).returns(TrueClass) }
       def verify_subject_coverage!(target_table = T.unsafe(nil), subject: T.unsafe(nil)); end
 
+      sig { returns(T::Array[::String]) }
+      def ignored_subject_audit_tables; end
+
       sig { params(target_table: T.untyped, table_name: ::String, subject: T.untyped).returns(::String) }
       def resolve_subject_name(target_table, table_name, subject); end
 
@@ -793,6 +925,15 @@ module Retcon
 
       sig { params(rule: ::Retcon::Privacy::SubjectRule, subject: ::Retcon::Shred::Owner, subject_type: ::String, subject_id: ::String, actor: T.nilable(::Retcon::Actorish), reason: ::String, scope: T.untyped, history: T.nilable(T.any(::Symbol, ::String)), counts: T::Hash[::Symbol, T.untyped]).void }
       def apply_one_rule(rule, subject:, subject_type:, subject_id:, actor:, reason:, scope:, history:, counts:); end
+
+      sig { params(act: ::Symbol, rule: ::Retcon::Privacy::SubjectRule, rel: T.untyped, subject: ::Retcon::Shred::Owner, subject_type: ::String, cast_id: T.untyped, scope: T.untyped, actor: T.nilable(::Retcon::Actorish), reason: ::String, history: T.nilable(T.any(::Symbol, ::String)), counts: T::Hash[::Symbol, T.untyped]).void }
+      def dispatch_rule_action(act, rule, rel, subject:, subject_type:, cast_id:, scope:, actor:, reason:, history:, counts:); end
+
+      sig { params(rule: ::Retcon::Privacy::SubjectRule, rel: T.untyped, actor: T.nilable(::Retcon::Actorish), reason: ::String, scope: T.untyped, counts: T::Hash[::Symbol, T.untyped]).void }
+      def scrub_rule_rows(rule, rel, actor:, reason:, scope:, counts:); end
+
+      sig { params(rule: ::Retcon::Privacy::SubjectRule, rel: T.untyped, subject_type: ::String, cast_id: T.untyped, scope: T.untyped, counts: T::Hash[::Symbol, T.untyped]).void }
+      def shred_rule_rows(rule, rel, subject_type, cast_id, scope, counts:); end
 
       sig { params(rule: ::Retcon::Privacy::SubjectRule, rel: T.untyped, subject_type: ::String, cast_id: T.untyped, scope: T.untyped, actor: T.nilable(::Retcon::Actorish), reason: ::String, history: T.nilable(T.any(::Symbol, ::String)), destroy: T::Boolean, counts: T::Hash[::Symbol, T.untyped]).void }
       def erase_rule_rows(rule, rel, subject_type, cast_id, scope, actor:, reason:, history:, destroy:, counts:); end
@@ -817,9 +958,6 @@ module Retcon
 
       sig { params(rule: ::Retcon::Privacy::SubjectRule).returns(T::Boolean) }
       def scope_filterable_in_history?(rule); end
-
-      sig { params(subject_type: ::String, subject_id: ::String, scope: T.untyped).returns(::Integer) }
-      def shred_subject_keys(subject_type, subject_id, scope); end
 
       sig { params(subject_type: ::String, scope: T.untyped).returns(T::Array[::String]) }
       def extra_shred_scopes(subject_type, scope); end
@@ -848,6 +986,8 @@ module Retcon
 
     extend ::Retcon::Privacy::Backups
 
+    extend ::Retcon::Privacy::Scrub
+
     extend ::Retcon::Privacy::Forget
 
     sig { returns(T::Array[::Symbol]) }
@@ -868,7 +1008,11 @@ module Retcon
     module Model
       extend ::ActiveSupport::Concern
 
+      include ::Retcon::Privacy::Sidecar
+
       module ClassMethods
+        include ::Retcon::Privacy::Sidecar::ClassMethods
+
         sig { returns(T::Hash[::String, ::Retcon::Privacy::Entry]) }
         def privacy_entries; end
 
@@ -905,14 +1049,14 @@ module Retcon
         sig { params(arg0: T.nilable(::String)).returns(T.nilable(::String)) }
         def privacy_table_note=(arg0); end
 
-        sig { params(backup: T.any(T::Boolean, ::Symbol), purge_history: T.any(::Symbol, ::String), allow_unshredded_backup: T::Boolean, note: T.nilable(::String)).returns(T.nilable(::String)) }
+        sig { params(backup: ::Retcon::Privacy::BackupMode, purge_history: T.any(::Symbol, ::String), allow_unshredded_backup: T::Boolean, note: T.nilable(::String)).returns(T.nilable(::String)) }
         def data_policy(backup: T.unsafe(nil), purge_history: T.unsafe(nil), allow_unshredded_backup: T.unsafe(nil), note: T.unsafe(nil)); end
 
-        sig { params(fields: T.any(::Symbol, ::String), kind: T.any(::Symbol, ::String), shred: T.nilable(::Retcon::Privacy::ShredSpec), retain: ::Retcon::Privacy::Retention, from: ::Symbol, expire: Symbol, note: T.nilable(::String)).returns(T::Hash[::String, ::Retcon::Privacy::Entry]) }
-        def personal_data(*fields, kind:, shred: T.unsafe(nil), retain: T.unsafe(nil), from: T.unsafe(nil), expire: T.unsafe(nil), note: T.unsafe(nil)); end
+        sig { params(fields: T.any(::Symbol, ::String), kind: T.any(::Symbol, ::String), shred: T.nilable(::Retcon::Privacy::ShredSpec), retain: ::Retcon::Privacy::Retention, from: ::Symbol, expire: ::Symbol, erase: T.nilable(T.any(::Symbol, ::String)), sentinel: T.untyped, note: T.nilable(::String)).returns(T::Hash[::String, ::Retcon::Privacy::Entry]) }
+        def personal_data(*fields, kind:, shred: T.unsafe(nil), retain: T.unsafe(nil), from: T.unsafe(nil), expire: T.unsafe(nil), erase: T.unsafe(nil), sentinel: T.unsafe(nil), note: T.unsafe(nil)); end
 
-        sig { params(targets: T.any(::Symbol, ::String), action: T.any(::Symbol, ::String), subject: T.nilable(T.any(T.class_of(::ActiveRecord::Base), ::Symbol, ::String)), scope: ::Retcon::Privacy::ScopeSpec, scoped: T.nilable(T.any(::Symbol, ::String)), polymorphic: T.nilable(T.any(::Symbol, ::String)), remedy: T.untyped, history: T.nilable(T.any(::Symbol, ::String)), shred_scope: T.untyped, before: T.untyped, handler: T.untyped, note: T.nilable(::String)).returns(T::Array[::Retcon::Privacy::SubjectRule]) }
-        def data_subject(*targets, action:, subject: T.unsafe(nil), scope: T.unsafe(nil), scoped: T.unsafe(nil), polymorphic: T.unsafe(nil), remedy: T.unsafe(nil), history: T.unsafe(nil), shred_scope: T.unsafe(nil), before: T.unsafe(nil), handler: T.unsafe(nil), note: T.unsafe(nil)); end
+        sig { params(targets: T.any(::Symbol, ::String), action: T.any(::Symbol, ::String), subject: T.nilable(T.any(T.class_of(::ActiveRecord::Base), ::Symbol, ::String)), scope: ::Retcon::Privacy::ScopeSpec, scoped: T.nilable(T.any(::Symbol, ::String)), polymorphic: T.nilable(T.any(::Symbol, ::String)), remedy: T.untyped, sentinel: T.untyped, history: T.nilable(T.any(::Symbol, ::String)), shred_scope: T.untyped, before: T.untyped, handler: T.untyped, note: T.nilable(::String)).returns(T::Array[::Retcon::Privacy::SubjectRule]) }
+        def data_subject(*targets, action:, subject: T.unsafe(nil), scope: T.unsafe(nil), scoped: T.unsafe(nil), polymorphic: T.unsafe(nil), remedy: T.unsafe(nil), sentinel: T.unsafe(nil), history: T.unsafe(nil), shred_scope: T.unsafe(nil), before: T.unsafe(nil), handler: T.unsafe(nil), note: T.unsafe(nil)); end
 
         sig { returns(T::Array[::String]) }
         def shredded_fields; end
@@ -923,8 +1067,17 @@ module Retcon
         sig { params(batch_size: ::Integer).returns(::Integer) }
         def shred_backfill!(batch_size: T.unsafe(nil)); end
 
-        sig { params(targets: T::Array[T.any(::Symbol, ::String)], action: T.any(::Symbol, ::String), scoped: T.nilable(T.any(::Symbol, ::String)), scope: ::Retcon::Privacy::ScopeSpec, history: T.nilable(T.any(::Symbol, ::String)), handler: T.untyped).returns([::Retcon::Privacy::SubjectAction, ::Retcon::Privacy::SubjectAction, T.nilable(::Retcon::Redaction::HistoryMode)]) }
-        def validate_subject_options!(targets, action:, scoped:, scope:, history:, handler:); end
+        sig { params(kind: T.any(::Symbol, ::String), expire: ::Symbol).returns(::Symbol) }
+        def validate_kind_and_expire!(kind, expire); end
+
+        sig { params(field: ::String, shred: T.nilable(::Retcon::Privacy::ShredSpec), expire: ::Symbol, erase: T.nilable(T.any(::Symbol, ::String)), sentinel: T.untyped).returns(::Retcon::Privacy::EraseMode) }
+        def resolve_field_erase(field, shred:, expire:, erase:, sentinel:); end
+
+        sig { params(field: ::String, shred: T.nilable(::Retcon::Privacy::ShredSpec), sentinel: T.untyped).returns(::Retcon::Privacy::EraseMode) }
+        def default_field_erase(field, shred:, sentinel:); end
+
+        sig { params(targets: T::Array[T.any(::Symbol, ::String)], action: T.any(::Symbol, ::String), scoped: T.nilable(T.any(::Symbol, ::String)), scope: ::Retcon::Privacy::ScopeSpec, history: T.nilable(T.any(::Symbol, ::String)), handler: T.untyped, remedy: T.untyped).returns([::Retcon::Privacy::SubjectAction, ::Retcon::Privacy::SubjectAction, T.nilable(::Retcon::Redaction::HistoryMode)]) }
+        def validate_subject_options!(targets, action:, scoped:, scope:, history:, handler:, remedy:); end
 
         sig { params(target: T.any(::Symbol, ::String), subject: T.nilable(T.any(T.class_of(::ActiveRecord::Base), ::Symbol, ::String)), polymorphic: T.nilable(T.any(::Symbol, ::String))).returns([::String, T.nilable(::String), T.nilable(::String)]) }
         def resolve_subject_target(target, subject:, polymorphic:); end
@@ -948,6 +1101,9 @@ module Retcon
       sig { params(reason: ::String, actor: T.nilable(::Retcon::Actorish), history: T.nilable(T.any(::Symbol, ::String)), destroy: T::Boolean).returns(T.nilable(::Retcon::Changeset)) }
       def retcon_purge!(reason:, actor: T.unsafe(nil), history: T.unsafe(nil), destroy: T.unsafe(nil)); end
 
+      sig { params(reason: ::String, actor: T.nilable(::Retcon::Actorish)).returns(T.nilable(::Retcon::Changeset)) }
+      def privacy_scrub!(reason: T.unsafe(nil), actor: T.unsafe(nil)); end
+
       sig { params(field: ::String).returns(::String) }
       def retcon_context(field); end
 
@@ -956,6 +1112,9 @@ module Retcon
 
       sig { params(spec: T.untyped).returns(T.untyped) }
       def retcon_shred_resolve(spec); end
+
+      sig { returns(T.untyped) }
+      def assign_shred_id; end
 
       sig { returns(T.nilable(::Integer)) }
       def retcon_shred_own_key; end
@@ -1104,6 +1263,12 @@ module Retcon
     sig { params(record: ::ActiveRecord::Base, field: T.any(::Symbol, ::String), actor: T.nilable(::Retcon::Actorish), reason: ::String, value: T.untyped, remedy: T.untyped).returns(T.nilable(::Retcon::Changeset)) }
     def self.field(record, field, actor:, reason:, value: T.unsafe(nil), remedy: T.unsafe(nil)); end
 
+    sig { params(record: ::ActiveRecord::Base, fields: T.any(::Symbol, ::String, T::Array[T.any(::Symbol, ::String)]), actor: T.nilable(::Retcon::Actorish), reason: ::String, value: T.untyped).returns(T.nilable(::Retcon::Changeset)) }
+    def self.nullify(record, *fields, actor:, reason:, value: T.unsafe(nil)); end
+
+    sig { params(record: ::ActiveRecord::Base, field: T.any(::Symbol, ::String), sentinel: T.untyped, actor: T.nilable(::Retcon::Actorish), reason: ::String, value: T.untyped).returns(T.nilable(::Retcon::Changeset)) }
+    def self.sentinel(record, field, sentinel:, actor:, reason:, value: T.unsafe(nil)); end
+
     sig { params(record: ::ActiveRecord::Base, actor: T.nilable(::Retcon::Actorish), reason: ::String, history: T.nilable(T.any(::Symbol, ::String)), destroy: T::Boolean).returns(T.nilable(::Retcon::Changeset)) }
     def self.record(record, actor:, reason:, history: T.unsafe(nil), destroy: T.unsafe(nil)); end
 
@@ -1118,6 +1283,9 @@ module Retcon
 
     sig { params(target: ::Retcon::Actorish, by: ::Retcon::Actorish, reason: ::String, scope: T.untyped).returns(T::Hash[::Symbol, T.untyped]) }
     def self.erase(target, by:, reason:, scope: T.unsafe(nil)); end
+
+    sig { params(model: T.class_of(::ActiveRecord::Base), ids: T::Array[T.untyped], field: ::String, value: T.untyped, remedy: T.untyped).returns(::Integer) }
+    def self.clear_unversioned_column(model, ids, field, value:, remedy:); end
 
     sig { params(target: ::Retcon::Actor, changeset: ::Retcon::Changeset, scope: T.nilable(::String)).void }
     def self.scrub_authored_versions(target, changeset, scope:); end
@@ -1213,11 +1381,17 @@ module Retcon
     sig { params(table: T.untyped).returns(::String) }
     def self.history_table(table); end
 
+    sig { params(table: T.untyped).returns(::String) }
+    def self.sidecar_table(table); end
+
     sig { returns(T.untyped) }
     def create_retcon_tables; end
 
     sig { returns(T.untyped) }
     def create_retcon_shred_keys; end
+
+    sig { params(table: T.untyped, id_type: T.untyped, table_name: T.untyped, unlogged: T::Boolean, blk: T.untyped).returns(T.untyped) }
+    def create_retcon_sidecar(table, id_type: T.unsafe(nil), table_name: T.unsafe(nil), unlogged: T.unsafe(nil), &blk); end
 
     sig { params(table: T.untyped, id_type: T.untyped).returns(T.untyped) }
     def version_table(table, id_type: T.unsafe(nil)); end
@@ -1275,11 +1449,17 @@ module Retcon
     sig { params(batch_size: ::Integer).returns(T.untyped) }
     def self.rewrap!(batch_size: T.unsafe(nil)); end
 
-    sig { params(owner: ::Retcon::Shred::Owner, scope: T.untyped, create: T::Boolean).returns(T.nilable(::Retcon::Shred::Key)) }
-    def self.key_for(owner, scope: T.unsafe(nil), create: T.unsafe(nil)); end
+    sig { params(scope: T.untyped, purpose: T.untyped).returns(T.nilable(::String)) }
+    def self.compose_scope(scope = T.unsafe(nil), purpose: T.unsafe(nil)); end
 
-    sig { params(owner: ::Retcon::Shred::Owner, scope: T.untyped).returns(::Integer) }
-    def self.shred(owner, scope: T.unsafe(nil)); end
+    sig { params(owner: ::Retcon::Shred::Owner, scope: T.untyped, purpose: T.untyped, create: T::Boolean).returns(T.nilable(::Retcon::Shred::Key)) }
+    def self.key_for(owner, scope: T.unsafe(nil), purpose: T.unsafe(nil), create: T.unsafe(nil)); end
+
+    sig { params(owner: ::Retcon::Shred::Owner, scope: T.untyped, purpose: T.untyped).returns(::Integer) }
+    def self.shred(owner, scope: T.unsafe(nil), purpose: T.unsafe(nil)); end
+
+    sig { params(blobs: T.untyped).returns(::Integer) }
+    def self.shred_blobs(blobs); end
 
     sig { params(value: T.untyped, key: ::Retcon::Shred::Key, context: ::String).returns(T.nilable(::String)) }
     def self.encrypt(value, key, context:); end
@@ -1310,6 +1490,9 @@ module Retcon
 
     sig { params(owner: ::Retcon::Shred::Owner).returns([::String, ::String]) }
     def self.identify(owner); end
+
+    sig { params(keys: T.untyped, scope: T.untyped, purpose: T.untyped).returns(T.untyped) }
+    def self.scoped_keys_relation(keys, scope:, purpose:); end
 
     sig { returns(T::Hash[::String, T.nilable(::String)]) }
     def self.keyring; end

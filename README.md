@@ -40,15 +40,16 @@ Retcon::Redaction.field(venue, :phone, actor: staff, reason: 'privacy')  # scrub
   Reverts are changesets too, so they can be undone.
 - **Drift is caught.** Writes made outside retcon (`update_all`, SQL, the console) are found by a trigger and recorded
   before anything builds on them.
-- **Redaction and full record deletion.** Scrub a value from every version, purge a record and its entire history,
-  tombstones, edges and shred keys (`Redaction.record` / `#retcon_purge!`, redacting in place or deleting history rows
-  outright), pseudonymize an editor, or erase authored edits. Salted commitments keep history verifiable after values
-  are gone.
-- **Privacy metadata, Right to be Forgotten and crypto-shredding.** Declare each field's kind of personal data and
-  retention (`personal_data`), how rows tie to a person (`data_subject` for scoped and global `Privacy.forget!`,
-  verified against database foreign keys), and backup rules (`data_policy backup: false | :live_only`,
-  `Privacy.exclude_from_backup`, `Privacy.backup_audit`); shredded fields are encrypted under their owner's key so
-  deleting the key makes every copy unreadable, backups and history included.
+- **Redaction and full record deletion.** Scrub a value, `NULL` a column (`Redaction.nullify`), replace a `NOT NULL` or
+  `UNIQUE` column with a static or dynamic sentinel (`Redaction.sentinel`), purge a record and its entire history,
+  tombstones, sidecars, edges and shred keys (`Redaction.record` / `#retcon_purge!`), pseudonymize an editor, or erase
+  authored edits. Salted commitments keep history verifiable after values are gone.
+- **Privacy metadata, sidecars, Right to be Forgotten and crypto-shredding.** Declare each field's kind, retention and
+  in-place wipe rule (`:nullify`, `:sentinel`, `:shred`), isolate non-durable columns in backup-excluded sidecar tables
+  (`create_retcon_sidecar`, `sidecar_data`), declare `data_subject` rules for scoped and global `Privacy.forget!`
+  (verified against database foreign keys), audit backup exclusions (`data_policy backup: false | :live_only`,
+  `Privacy.exclude_from_backup`, `Privacy.backup_audit`), and crypto-wipe scoped or purpose-prefixed keys
+  (`Privacy.crypto_wipe!`).
 - **Edges.** Graph edges (subject, predicate, object) are versioned rows that revive by triple, and removed edges
   leave the live table, so [graph_query](https://github.com/lwm-luminx/graph_query) walks only live ones.
 

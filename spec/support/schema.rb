@@ -5,9 +5,9 @@ module RetconSpec
   class Schema < ActiveRecord::Migration[7.1]
     include Retcon::Schema
 
-    TABLES = %w[post_attachments posts member_bans receipts members notes picks login_events retcon_shred_keys
-                retcon_posts retcon_members retcon_notes retcon_links retcon_events retcon_venues links events venues
-                retcon_changesets retcon_actors].freeze
+    TABLES = %w[retcon_sidecar_members venue_ephemera post_attachments posts member_bans receipts members notes picks
+                login_events retcon_shred_keys retcon_posts retcon_members retcon_notes retcon_links retcon_events
+                retcon_venues links events venues retcon_changesets retcon_actors].freeze
 
     def self.create!
       drop!
@@ -72,7 +72,17 @@ module RetconSpec
       create_table :members do |t|
         t.string :handle, null: false
         t.string :email
+        t.string :phone
+        t.string :region
+        t.text :secret_tag
         t.timestamps
+      end
+      create_retcon_sidecar :members do |t|
+        t.string :ip_address
+        t.string :device_token
+      end
+      create_retcon_sidecar :venues, table_name: :venue_ephemera, unlogged: true do |t|
+        t.string :door_notes
       end
       create_table :posts do |t|
         t.references :member, foreign_key: true

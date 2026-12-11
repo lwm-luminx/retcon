@@ -41,10 +41,9 @@ module Retcon
         table_name = target_table.respond_to?(:table_name) ? target_table.table_name : target_table.to_s
         subject_name = resolve_subject_name(target_table, table_name, subject)
         rules = subject_rules(subject: subject_name)
-        history_tables = Retcon.models.values.map { |m| Schema.history_table(m.table_name) }
-        ignored = INTERNAL_TABLES + history_tables
+        ignored = ignored_subject_audit_tables
 
-        (Retcon.connection.tables - ignored).sort.flat_map do |table|
+        (Retcon.connection.tables - ignored).reject { |t| t.start_with?('retcon_sidecar_') }.sort.flat_map do |table|
           Retcon.connection.foreign_keys(table).select { |fk| fk.to_table == table_name }.filter_map do |fk|
             col = fk.column.to_s
             [table, col] unless rules.any? { |r| r.table == table && r.column == col }
@@ -63,6 +62,12 @@ module Retcon
 
       private
 
+      def ignored_subject_audit_tables
+        history_tables = Retcon.models.values.map { |m| Schema.history_table(m.table_name) }
+        sidecar_tables = models.values.flat_map(&:privacy_sidecar_tables)
+        INTERNAL_TABLES + history_tables + sidecar_tables
+      end
+
       def resolve_subject_name(target_table, table_name, subject)
         return subject.polymorphic_name if subject.respond_to?(:polymorphic_name)
         return subject.to_s if subject
@@ -73,10 +78,10 @@ module Retcon
 
       def execute_forget(subject:, subject_type:, subject_id:, actor:, reason:, scope:, authored_mode:,
                          delete_subject:, history:)
-        counts = { deleted: {}, nullified: {}, custom: {}, shredded_keys: 0, subject_deleted: false }
+        counts = { deleted: {}, nullified: {}, scrubbed: {}, custom: {}, shredded_keys: 0, subject_deleted: false }
         changeset = Retcon.changeset(actor:, scope: scope&.to_s, kind: 'redaction', message: 'Right to be forgotten') do
           apply_subject_rules(subject:, subject_type:, subject_id:, actor:, reason:, scope:, history:, counts:)
-          counts[:shredded_keys] = shred_subject_keys(subject_type, subject_id, scope)
+          counts[:shredded_keys] += crypto_wipe!([subject_type, subject_id], scope: scope.nil? ? :all : scope)
           if delete_subject
             counts[:subject_deleted] =
               purge_subject_record?(subject, subject_type, subject_id, actor:, reason:, history:)
@@ -85,7 +90,7 @@ module Retcon
         end
         authored_result = apply_authored_policy(subject_type, subject_id, actor:, reason:, scope:, mode: authored_mode)
         result = ForgetResult.new(subject_type:, subject_id:, scope: scope&.to_s, deleted: counts[:deleted],
-                                  nullified: counts[:nullified], custom: counts[:custom],
+                                  nullified: counts[:nullified], scrubbed: counts[:scrubbed], custom: counts[:custom],
                                   shredded_keys: counts[:shredded_keys], changeset:, authored: authored_result,
                                   subject_deleted: counts[:subject_deleted])
         Retcon.instrument(:forgotten, changeset:, result:)
@@ -109,16 +114,39 @@ module Retcon
         cast_id = rule.model.type_for_attribute(rule.column).cast(subject_id)
         rel = match_live_rows(rule, subject_type, cast_id, scope)
         rule.before&.call(rel, subject:, scope:)
+        dispatch_rule_action(act, rule, rel, subject:, subject_type:, cast_id:, scope:, actor:, reason:,
+                                             history: history || rule.history, counts:)
+      end
+
+      def dispatch_rule_action(act, rule, rel, subject:, subject_type:, cast_id:, scope:, actor:, reason:, history:,
+                               counts:)
         case act
         when :delete, :purge, :destroy
-          erase_rule_rows(rule, rel, subject_type, cast_id, scope, actor:, reason:, history: history || rule.history,
-                                                                   destroy: act == :destroy, counts:)
-        when :nullify
-          nullify_rule_rows(rule, rel, subject_type, cast_id, scope, counts:)
+          erase_rule_rows(rule, rel, subject_type, cast_id, scope, actor:, reason:, history:, destroy: act == :destroy,
+                                                                   counts:)
+        when :nullify, :sentinel then nullify_rule_rows(rule, rel, subject_type, cast_id, scope, counts:)
+        when :scrub then scrub_rule_rows(rule, rel, actor:, reason:, scope:, counts:)
+        when :shred then shred_rule_rows(rule, rel, subject_type, cast_id, scope, counts:)
         when :custom
           ran = rule.handler.call(rel, subject:, scope:)
           counts[:custom][rule.name] = (counts[:custom][rule.name] || 0) + (ran.is_a?(Integer) ? ran : 1)
         end
+      end
+
+      def scrub_rule_rows(rule, rel, actor:, reason:, scope:, counts:)
+        ids = rel.pluck(rule.model.primary_key)
+        return if ids.empty?
+
+        scrub_records!(ids, model: rule.model, actor:, reason:, scope:)
+        counts[:scrubbed][rule.table] = (counts[:scrubbed][rule.table] || 0) + ids.size
+      end
+
+      def shred_rule_rows(rule, rel, subject_type, cast_id, scope, counts:)
+        ids = rel.pluck(rule.model.primary_key) | tombstoned_rule_ids(rule, subject_type, cast_id, scope)
+        return if ids.empty?
+
+        counts[:shredded_keys] += crypto_wipe_records!(rule.model, ids, scope: scope.nil? ? :all : scope)
+        counts[:scrubbed][rule.table] = (counts[:scrubbed][rule.table] || 0) + ids.size
       end
 
       def erase_rule_rows(rule, rel, subject_type, cast_id, scope, actor:, reason:, history:, destroy:, counts:)
@@ -198,17 +226,6 @@ module Retcon
 
       def scope_filterable_in_history?(rule) = rule.scope.is_a?(Symbol) || rule.scope.is_a?(String)
 
-      def shred_subject_keys(subject_type, subject_id, scope)
-        return 0 unless Retcon.connection.data_source_exists?(Shred::TABLE)
-
-        owner = [subject_type, subject_id]
-        return Shred.shred(owner, scope: :all) if scope.nil?
-
-        total = Shred.shred(owner, scope:)
-        extra_shred_scopes(subject_type, scope).each { |s| total += Shred.shred(owner, scope: s) }
-        total
-      end
-
       def extra_shred_scopes(subject_type, scope)
         subject_rules(subject: subject_type).filter_map do |rule|
           next unless rule.shred_scope
@@ -237,7 +254,8 @@ module Retcon
         return unless cs
 
         meta = { 'reason' => reason, 'subject_type' => subject_type, 'deleted' => counts[:deleted],
-                 'nullified' => counts[:nullified], 'shredded_keys' => counts[:shredded_keys] }
+                 'nullified' => counts[:nullified], 'scrubbed' => counts[:scrubbed],
+                 'shredded_keys' => counts[:shredded_keys] }
         meta['scope'] = scope.to_s if scope
         cs.update!(metadata: meta)
         Retcon.instrument(:redacted, changeset: cs)

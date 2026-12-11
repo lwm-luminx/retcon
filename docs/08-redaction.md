@@ -30,7 +30,14 @@ tombstone snapshots. Options:
 ```ruby
 Retcon::Redaction.field(venue, :phone, actor: staff, reason: 'posted by mistake', value: '555-0100',
                                        remedy: Retcon::Redaction::KEEP)
+Retcon::Redaction.nullify(member, :phone, :bio, actor: staff, reason: 'privacy request')
+Retcon::Redaction.sentinel(member, :email, sentinel: ->(m) { "deleted-#{m.id}@deleted.invalid" },
+                                           actor: staff, reason: 'privacy request')
 ```
+
+`nullify` sets one or more columns to `NULL` and scrubs their prior versions and tombstones; `sentinel` replaces a
+column (such as a `NOT NULL` or `UNIQUE` column) with a static value or a `->(record)` proc and records the sentinel as
+the new head version so live rows and history agree.
 
 Every redaction is a changeset of kind `redaction` recording who, when, why and which version rows, never what was
 removed. It fires the `redacted` event.

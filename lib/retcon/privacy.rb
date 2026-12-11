@@ -1,52 +1,35 @@
 # frozen_string_literal: true
 
 require 'retcon/privacy/backups'
+require 'retcon/privacy/sidecar'
+require 'retcon/privacy/scrub'
 require 'retcon/privacy/forget'
 
 module Retcon
-  # What personal data a model holds, how it ties to a data subject, and whether it belongs in backups, declared next
-  # to the model so backups, retention, shredding, Right to be Forgotten and privacy notices all read one source.
-  #
-  #   class SafetyAlert < ApplicationRecord
-  #     include Retcon::Privacy::Model
-  #
-  #     personal_data :description, :staff_note, kind: :health, shred: { owner: :itself },
-  #                                              note: 'Emptied a minute after the alert closes'
-  #     data_subject :reporter_id, action: :delete, scope: :audience_id
-  #   end
-  #
-  #   class TribeMembership < ApplicationRecord
-  #     include Retcon::Privacy::Model
-  #
-  #     data_policy backup: false, note: 'Lost in a disaster restore, by design'
-  #     personal_data :tag_ref, kind: :health, shred: { owner: -> { ['User', user_id] }, scope: :audience_id }
-  #     data_subject :user_id, action: :delete, scope: :audience_id
-  #   end
-  #
-  #   Retcon::Privacy.pg_dump_exclusions   # ["--exclude-table-data=public.retcon_shred_keys", ...]
-  #   Retcon::Privacy.backup_audit         # flags unshredded personal/redactable tables still in backups
-  #   Retcon::Privacy.forget!(user, actor: staff, scope: audience.id)
-  #   Retcon::Privacy.sweep!               # {"login_events.ip_address" => 12}
+  # What personal data a model holds, how it ties to a data subject, how each column is wiped (NULL, sentinel, scoped
+  # crypto-shredding, or a non-durable sidecar table), and whether its tables belong in backups.
   module Privacy
     DEFAULT_KINDS = %i[personal contact location network health sexual_life biometric financial government_id
                        children content].freeze
     BACKUP_MODES = [true, false, :live_only].freeze
-    SUBJECT_ACTIONS = %i[delete destroy purge nullify keep custom].freeze
+    ERASE_MODES = %i[nullify sentinel shred sidecar none].freeze
+    SUBJECT_ACTIONS = %i[delete destroy purge nullify sentinel scrub shred keep custom].freeze
 
-    # One declared field. retain: a Duration (swept) or a String saying how the app removes it. expire: :field
-    # empties the field once retain has passed since from; :row deletes the row.
-    Entry = Data.define(:model, :field, :kind, :shred, :retain, :from, :expire, :note) do
-      def table = model.table_name
+    # One declared field (either on the model's table or on a non-durable sidecar table).
+    Entry = Data.define(:model, :field, :kind, :shred, :retain, :from, :expire, :erase, :sentinel, :sidecar, :note) do
+      def table = sidecar || model.table_name
 
       def name = "#{table}.#{field}"
 
       def shredded? = !shred.nil?
 
+      def sidecar? = !sidecar.nil?
+
       def swept? = retain.is_a?(ActiveSupport::Duration)
 
-      def backup? = model.privacy_backup != false
+      def backup? = !sidecar? && model.privacy_backup != false
 
-      def backup_mode = model.privacy_backup
+      def backup_mode = sidecar? ? :sidecar : model.privacy_backup
 
       def to_h = super.merge(model: model.name, table:, backup: backup?)
     end
@@ -62,6 +45,8 @@ module Retcon
 
       def erases? = action != :keep || scoped != :keep
 
+      def erases_plaintext? = !%i[keep shred].include?(action) || !%i[keep shred].include?(scoped)
+
       def to_h
         { model: model.name, table:, column:, polymorphic:, subject:, action:, scoped:, remedy:, history:, note: }
       end
@@ -74,10 +59,11 @@ module Retcon
     BackupExposure = Data.define(:table, :kind, :fields, :reason)
 
     # Summary returned by Retcon::Privacy.forget!.
-    ForgetResult = Data.define(:subject_type, :subject_id, :scope, :deleted, :nullified, :custom, :shredded_keys,
-                               :changeset, :authored, :subject_deleted)
+    ForgetResult = Data.define(:subject_type, :subject_id, :scope, :deleted, :nullified, :scrubbed, :custom,
+                               :shredded_keys, :changeset, :authored, :subject_deleted)
 
     extend Backups
+    extend Scrub
     extend Forget
 
     class << self
@@ -93,11 +79,11 @@ module Retcon
         kind ? entries.select { |e| e.kind == kind.to_sym } : entries
       end
 
-      # Applies every Duration retention: empties expired fields (or deletes expired rows). Returns
-      # {"table.field" => rows changed}.
+      # Applies every Duration retention across live tables and sidecar tables. Returns {"table.field" => rows changed}.
       def sweep!(now: Time.current)
         catalog.select(&:swept?).to_h do |entry|
-          scope = entry.model.unscoped.where(entry.from => ...(now - entry.retain))
+          target = entry.sidecar? ? entry.model.privacy_sidecar_class(entry.sidecar) : entry.model
+          scope = target.unscoped.where(entry.from => ...(now - entry.retain))
           count = if entry.expire == :row
                     scope.in_batches.sum(&:delete_all)
                   else
@@ -111,7 +97,7 @@ module Retcon
       def report(kind: nil)
         rows = catalog(kind:).sort_by(&:name).map do |e|
           retention = e.retain.respond_to?(:inspect) && e.swept? ? e.retain.inspect : e.retain.to_s
-          backups = { live_only: 'live only', false => 'no' }.fetch(e.backup_mode, 'yes')
+          backups = { sidecar: 'no (sidecar)', live_only: 'live only', false => 'no' }.fetch(e.backup_mode, 'yes')
           "| #{e.name} | #{e.kind} | #{e.shredded? ? 'yes' : 'no'} | #{backups} | " \
             "#{retention.presence || '-'} | #{e.note} |"
         end
@@ -120,9 +106,10 @@ module Retcon
       end
     end
 
-    # Declares a model's personal data, backup policy and Right to be Forgotten rules. See Retcon::Privacy.
+    # Declares a model's personal data, sidecar fields, backup policy and Right to be Forgotten rules.
     module Model
       extend ActiveSupport::Concern
+      include Sidecar
 
       included do
         class_attribute :privacy_entries, instance_accessor: false, default: {}
@@ -137,8 +124,6 @@ module Retcon
       end
 
       class_methods do
-        # Table-wide rules: backup: false excludes live and history tables from dumps; :live_only keeps live rows in
-        # dumps while excluding retcon_<table> history. purge_history: :redact (default) or :delete when purging rows.
         def data_policy(backup: true, purge_history: :redact, allow_unshredded_backup: false, note: nil)
           raise ArgumentError, 'backup must be true, false or :live_only' unless BACKUP_MODES.include?(backup)
           unless Redaction::HISTORY_MODES.include?(purge_history.to_sym)
@@ -151,35 +136,33 @@ module Retcon
           self.privacy_table_note = note
         end
 
-        # Declares fields. kind: one of Privacy.kinds. shred: { owner:, scope: } (owner :itself, a method name or a
-        # proc returning a record or [type, id]; scope a method name or proc, optional). retain: a Duration to
-        # sweep, or a String saying how the app removes it.
-        def personal_data(*fields, kind:, shred: nil, retain: nil, from: :created_at, expire: :field, note: nil)
-          kind = kind.to_sym
-          raise ArgumentError, "unknown data kind #{kind}; add it to Retcon::Privacy.kinds" unless
-            Privacy.kinds.include?(kind)
-          raise ArgumentError, 'expire must be :field or :row' unless %i[field row].include?(expire)
-
-          shred &&= { owner: shred.fetch(:owner), scope: shred[:scope] }
-          added = fields.to_h do |field|
-            field = field.to_s
-            raise ArgumentError, ':row is only for expire: :row, without shred' if field == 'row' &&
-                                                                                   (shred || expire != :row)
-
+        # Declares fields on the model's table. shred: { owner:, scope:, purpose: }. erase: :nullify (default for
+        # unshredded fields), :sentinel (with sentinel: value or ->(record)), :shred (default when shred: is set), or
+        # :none. For non-durable fields kept in a backup-excluded sidecar table, use sidecar_data instead.
+        def personal_data(*fields, kind:, shred: nil, retain: nil, from: :created_at, expire: :field, erase: nil,
+                          sentinel: nil, note: nil)
+          kind = validate_kind_and_expire!(kind, expire)
+          shred &&= { owner: shred.fetch(:owner), scope: shred[:scope], purpose: shred[:purpose]&.to_sym }.compact
+          added = fields.to_h do |raw_field|
+            field = raw_field.to_s
+            erase_mode = resolve_field_erase(field, shred:, expire:, erase:, sentinel:)
             define_shred_accessors(field) if shred
-            [field, Entry.new(model: self, field:, kind:, shred:, retain:, from:, expire:, note:)]
+            [field, Entry.new(model: self, field:, kind:, shred:, retain:, from:, expire:, erase: erase_mode,
+                              sentinel:, sidecar: nil, note:)]
           end
           self.privacy_entries = privacy_entries.merge(added)
         end
 
         # Declares how rows reference a person or other data subject, for Right to be Forgotten (Privacy.forget!).
         def data_subject(*targets, action:, subject: nil, scope: nil, scoped: nil, polymorphic: nil, remedy: nil,
-                         history: nil, shred_scope: nil, before: nil, handler: nil, note: nil)
-          act, scoped_act, hist = validate_subject_options!(targets, action:, scoped:, scope:, history:, handler:)
+                         sentinel: nil, history: nil, shred_scope: nil, before: nil, handler: nil, note: nil)
+          eff_remedy = sentinel.nil? ? remedy : sentinel
+          act, scoped_act, hist = validate_subject_options!(targets, action:, scoped:, scope:, history:, handler:,
+                                                                     remedy: eff_remedy)
           rules = targets.map do |target|
             col, poly, subj = resolve_subject_target(target, subject:, polymorphic:)
             SubjectRule.new(model: self, column: col, polymorphic: poly, subject: subj, action: act, scoped: scoped_act,
-                            scope:, remedy:, history: hist, shred_scope:, before:, handler:, note:)
+                            scope:, remedy: eff_remedy, history: hist, shred_scope:, before:, handler:, note:)
           end
           keys = rules.map { |r| [r.column, r.subject] }
           self.privacy_subjects = privacy_subjects.reject { |r| keys.include?([r.column, r.subject]) } + rules
@@ -187,13 +170,11 @@ module Retcon
 
         def shredded_fields = privacy_entries.values.select(&:shredded?).map(&:field)
 
-        # Loads the keys of these records' shredded values in one query, for the enclosing Shred.cached block.
         def shred_preload(records)
           Shred.preload(records.flat_map { |r| shredded_fields.map { |f| r.read_attribute(f) } })
           records
         end
 
-        # Encrypts values written before a field was shredded, in batches, without callbacks. Returns rows changed.
         def shred_backfill!(batch_size: 500)
           shredded_fields.sum do |field|
             changed = 0
@@ -210,7 +191,34 @@ module Retcon
 
         private
 
-        def validate_subject_options!(targets, action:, scoped:, scope:, history:, handler:)
+        def validate_kind_and_expire!(kind, expire)
+          sym = kind.to_sym
+          raise ArgumentError, "unknown data kind #{sym}; add it to Retcon::Privacy.kinds" unless
+            Privacy.kinds.include?(sym)
+          raise ArgumentError, 'expire must be :field or :row' unless %i[field row].include?(expire)
+
+          sym
+        end
+
+        def resolve_field_erase(field, shred:, expire:, erase:, sentinel:)
+          raise ArgumentError, ':row is only for expire: :row, without shred' if field == 'row' &&
+                                                                                 (shred || expire != :row)
+
+          mode = (erase || default_field_erase(field, shred:, sentinel:)).to_sym
+          raise ArgumentError, "erase must be one of #{ERASE_MODES.join(', ')}" unless ERASE_MODES.include?(mode)
+          raise ArgumentError, 'erase: :sentinel needs sentinel:' if mode == :sentinel && sentinel.nil?
+
+          mode
+        end
+
+        def default_field_erase(field, shred:, sentinel:)
+          return :none if field == 'row'
+          return :sentinel unless sentinel.nil?
+
+          shred ? :shred : :nullify
+        end
+
+        def validate_subject_options!(targets, action:, scoped:, scope:, history:, handler:, remedy:)
           raise ArgumentError, 'data_subject needs at least one column or association' if targets.empty?
 
           act = action.to_sym
@@ -219,6 +227,8 @@ module Retcon
             raise ArgumentError, "action must be one of #{SUBJECT_ACTIONS.join(', ')}"
           end
           raise ArgumentError, 'action :custom needs handler:' if [act, scoped_act].include?(:custom) && handler.nil?
+          raise ArgumentError, 'action :sentinel needs sentinel:' if [act, scoped_act].include?(:sentinel) &&
+                                                                     remedy.nil?
 
           hist = history&.to_sym
           raise ArgumentError, 'history must be :redact or :delete' if hist && !Redaction::HISTORY_MODES.include?(hist)
@@ -259,21 +269,23 @@ module Retcon
 
       def reload(*)
         @retcon_plain = nil
+        retcon_sidecar_reset
         super
       end
 
-      # Its attributes with shredded fields decrypted: for copies that must outlive the key (evidence kept after an
-      # account is deleted), which then hold plaintext and need their own retention.
       def plain_attributes
         attributes.merge(self.class.shredded_fields.to_h { |field| [field, public_send(field)] })
       end
 
-      # Deletes this record's own key (fields shredded with owner: :itself): their values are gone everywhere.
       def shred! = Shred.shred(self)
 
-      # Deletes this record, shreds its keys, and redacts (or deletes) its versioned history if versioned.
       def retcon_purge!(reason:, actor: Retcon.actor, history: nil, destroy: false)
         Redaction.record(self, actor:, reason:, history:, destroy:)
+      end
+
+      # Scrubs this record's personal fields in place (:nullify, :sentinel, :shred, and sidecar rows), keeping the row.
+      def privacy_scrub!(reason: 'privacy scrub', actor: Retcon.actor)
+        Privacy.scrub_record!(self, actor:, reason:)
       end
 
       def retcon_context(field) = "#{self.class.table_name}.#{field}"
@@ -284,7 +296,8 @@ module Retcon
           next if @retcon_plain[entry.field].nil? || Shred.ciphertext?(read_attribute(entry.field))
 
           key = Shred.key_for(retcon_shred_resolve(entry.shred[:owner]),
-                              scope: entry.shred[:scope] && retcon_shred_resolve(entry.shred[:scope]))
+                              scope: entry.shred[:scope] && retcon_shred_resolve(entry.shred[:scope]),
+                              purpose: entry.shred[:purpose])
           write_attribute(entry.field,
                           Shred.encrypt(@retcon_plain[entry.field], key, context: retcon_context(entry.field)))
         end
@@ -293,14 +306,17 @@ module Retcon
       def retcon_shred_resolve(spec)
         case spec
         when :itself
-          self.id ||= SecureRandom.uuid if id.nil? && %i[uuid string].include?(self.class.type_for_attribute(
-            self.class.primary_key
-          ).type)
+          assign_shred_id if id.nil?
           self
         when Symbol, String then public_send(spec)
         when Proc then instance_exec(&spec)
         else spec
         end
+      end
+
+      def assign_shred_id
+        pk_type = self.class.type_for_attribute(self.class.primary_key).type
+        self.id = %i[uuid string].include?(pk_type) ? SecureRandom.uuid : Proposal.new_id(self.class)
       end
 
       def retcon_shred_own_key

@@ -35,6 +35,8 @@
 ## Retcon::Redaction
 
 `field(record, field, actor:, reason:, value: KEEP, remedy: nil)`,
+`nullify(record, *fields, actor:, reason:, value: KEEP)`,
+`sentinel(record, field, sentinel:, actor:, reason:, value: KEEP)`,
 `record(record, actor:, reason:, history: nil, destroy: false)`,
 `records(targets, actor:, reason:, model: nil, history: nil, destroy: false)`,
 `editor(actor, by:, reason:)`, `erase(actor, by:, reason:, scope: nil)`, and `#retcon_purge!` on versioned or privacy
@@ -51,11 +53,15 @@ models.
 
 ## Retcon::Privacy
 
-`personal_data(*fields, kind:, shred: nil, retain: nil, from: :created_at, expire: :field, note: nil)`,
-`data_subject(*targets, action:, subject: nil, scope: nil, scoped: nil, polymorphic: nil, remedy: nil, history: nil, shred_scope: nil, before: nil, handler: nil, note: nil)`
+`personal_data(*fields, kind:, shred: nil, retain: nil, from: :created_at, expire: :field, erase: nil, sentinel: nil, note: nil)`,
+`sidecar_data(*fields, kind:, table: nil, retain: nil, from: :updated_at, expire: :field, note: nil)`,
+`data_subject(*targets, action:, subject: nil, scope: nil, scoped: nil, polymorphic: nil, remedy: nil, sentinel: nil, history: nil, shred_scope: nil, before: nil, handler: nil, note: nil)`
 and `data_policy(backup: true, purge_history: :redact, allow_unshredded_backup: false, note: nil)` in a model that
-includes `Retcon::Privacy::Model`; `Model.shred_preload(records)`, `Model.shred_backfill!`, `#shred!`,
-`#retcon_purge!`, `#plain_attributes`. `Privacy.forget!(subject, actor:, reason:, scope: nil, authored: nil, delete_subject: false, history: nil)`,
+includes `Retcon::Privacy::Model`; `Model.shred_preload(records)`, `Model.shred_backfill!`,
+`Model.sidecar_preload(records)`, `#shred!`, `#wipe_sidecar!`, `#privacy_scrub!`, `#retcon_purge!`,
+`#plain_attributes`. `Privacy.forget!(subject, actor:, reason:, scope: nil, authored: nil, delete_subject: false, history: nil)`,
+`Privacy.scrub_record!(record, actor:, reason:)`, `Privacy.scrub_records!(targets, actor:, reason:, model: nil, scope: nil)`,
+`Privacy.crypto_wipe!(owner, scope: :all, purpose: nil)`, `Privacy.crypto_wipe_records!(model, ids, scope: :all)`,
 `Privacy.subject_rules(subject: nil)`, `Privacy.unaccounted_subject_columns(target_table, subject: nil)`,
 `Privacy.verify_subject_coverage!(target_table, subject: nil)`, `Privacy.catalog(kind: nil)`,
 `Privacy.exclude_from_backup(*tables, note: nil)`, `Privacy.backup_exclusions`, `Privacy.backup_excluded_tables`,
@@ -64,13 +70,15 @@ includes `Retcon::Privacy::Model`; `Model.shred_preload(records)`, `Model.shred_
 
 ## Retcon::Shred
 
-`key_for(owner, scope: nil, create: true)`, `shred(owner, scope: :all)`, `encrypt(value, key, context:)`,
+`key_for(owner, scope: nil, purpose: nil, create: true)`, `compose_scope(scope, purpose: nil)`,
+`shred(owner, scope: :all, purpose: nil)`, `shred_blobs(blobs)`, `encrypt(value, key, context:)`,
 `decrypt(blob, context:)`, `shredded?(blob)`, `preload(blobs)`, `cached { }`, `key_encryption_key=`,
 `previous_key_encryption_keys=`, `rewrap!(batch_size: 500)`.
 
 ## Retcon::Schema (migrations)
 
-`create_retcon_shred_keys`, `create_retcon_tables`, `version_table(table, id_type: nil)`, `add_retcon_dirty_trigger(table)`.
+`create_retcon_shred_keys`, `create_retcon_sidecar(table, id_type: nil, table_name: nil, unlogged: false) { |t| }`,
+`create_retcon_tables`, `version_table(table, id_type: nil)`, `add_retcon_dirty_trigger(table)`.
 
 ## Errors
 

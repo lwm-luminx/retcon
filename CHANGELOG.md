@@ -2,17 +2,23 @@
 
 ## 0.2.0 (unreleased)
 
-- `Retcon::Privacy`: declare personal data in models (`personal_data` with a kind, shred, retention and note), Right to
-  be Forgotten rules (`data_subject` with `:delete`, `:destroy`, `:purge`, `:nullify`, `:keep` or `:custom`, scoped and
-  global `forget!` in foreign-key dependency order, and `unaccounted_subject_columns` / `verify_subject_coverage!`),
+- `Retcon::Privacy`: declare personal data in models (`personal_data` with `kind:`, `shred:`, `retain:`, and in-place
+  `erase: :nullify | :sentinel | :shred | :none`), non-durable sidecar tables (`create_retcon_sidecar` with optional
+  `unlogged: true`, and `sidecar_data` automatically excluded from `pg_dump` backups and version history), Right to be
+  Forgotten rules (`data_subject` with `:delete`, `:destroy`, `:purge`, `:nullify`, `:sentinel`, `:scrub`, `:shred`,
+  `:keep` or `:custom`, scoped and global `forget!` in foreign-key dependency order, `#privacy_scrub!`, and
+  `unaccounted_subject_columns` / `verify_subject_coverage!`), scoped/purpose crypto-wiping (`Privacy.crypto_wipe!`),
   and explicit backup exclusions (`data_policy backup: false | :live_only`, `exclude_from_backup`, `backup_exclusions`,
   `pg_dump_exclusions`, `backup_audit`), plus `catalog`, `sweep!` and `report`.
-- `Retcon::Redaction`: full record deletion (`Redaction.record`, `Redaction.records`, `#retcon_purge!`) scrubbing every
-  version and tombstone snapshot in place (blocking revives, proposals and reverts) or deleting history rows outright
-  (`history: :delete` / `data_policy purge_history: :delete`), cascading through incident `Retcon::Edge` rows and
-  `Retcon::Shred` keys; `Redaction.erase` now accepts `scope:`.
-- `Retcon::Shred`: crypto-shredding with one AES-256-GCM key per owner and scope (`create_retcon_shred_keys`),
-  key wrapping with rotation (`previous_key_encryption_keys`, `rewrap!`), `cached`/`preload` for decrypt-and-match, `shred_backfill!` for existing rows.
+- `Retcon::Redaction`: `Redaction.nullify`, `Redaction.sentinel` (static or `->(record)` sentinel replacements), and
+  full record deletion (`Redaction.record`, `Redaction.records`, `#retcon_purge!`) scrubbing every version and
+  tombstone snapshot in place or deleting history rows outright (`history: :delete` / `data_policy purge_history:
+  :delete`), cascading through sidecar tables, incident `Retcon::Edge` rows and `Retcon::Shred` keys; `Redaction.erase`
+  now accepts `scope:`.
+- `Retcon::Shred`: crypto-shredding with one AES-256-GCM key per owner, scope and optional `purpose:`
+  (`create_retcon_shred_keys`, `compose_scope`, `shred_blobs`), key wrapping with rotation
+  (`previous_key_encryption_keys`, `rewrap!`), `cached`/`preload` for decrypt-and-match, `shred_backfill!` for existing
+  rows.
 - Types: RBS signatures in `sig/` (validated, and checked at runtime across the whole spec suite) and a Sorbet RBI in
   `rbi/retcon.rbi` generated from them (`bin/generate-rbi`), both shipped in the gem. CI runs `bin/check-types`;
   coverage minimums are now 97% of lines and 75% of branches.

@@ -16,6 +16,9 @@ module Retcon
     # The history table for a live table.
     def self.history_table(table) = "retcon_#{table}"
 
+    # The default non-durable sidecar table for a live table.
+    def self.sidecar_table(table) = "retcon_sidecar_#{table}"
+
     def create_retcon_tables
       reversible do |dir|
         dir.up { execute 'CREATE SEQUENCE IF NOT EXISTS retcon_seq' }
@@ -68,6 +71,24 @@ module Retcon
       end
       add_index :retcon_shred_keys, %i[owner_type owner_id scope], unique: true, nulls_not_distinct: true,
                                                                    name: 'index_retcon_shred_keys_owner'
+    end
+
+    # Creates a 1-to-1 non-durable sidecar table for columns that must stay out of backups and out of version history
+    # (retcon_sidecar_<table> by default). With unlogged: true, PostgreSQL marks the table UNLOGGED so its writes skip
+    # the WAL and physical streaming replicas as well as pg_dump backups.
+    def create_retcon_sidecar(table, id_type: nil, table_name: nil, unlogged: false)
+      id_type ||= primary_key_type(table)
+      sidecar = table_name || Schema.sidecar_table(table)
+      create_table sidecar, id: false do |t|
+        t.column :record_id, id_type, null: false, primary_key: true
+        yield t if block_given?
+        t.timestamps
+      end
+      if unlogged
+        reversible { |dir| dir.up { execute "ALTER TABLE #{quote_table_name(sidecar)} SET UNLOGGED" } }
+      else
+        add_foreign_key sidecar, table, column: :record_id, on_delete: :cascade
+      end
     end
 
     # Versions a live table: creates its history table, adds the live columns Retcon keeps, and installs the trigger

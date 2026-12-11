@@ -18,11 +18,16 @@ module Retcon
     class << self
       # Scrubs a field's values from every version (applied or proposed) of a record and from its tombstone
       # snapshots. value: only versions holding this value (default: every version). remedy: the live value afterwards
-      # (written as a new version, so a rebuild lands on it); Redaction::KEEP leaves live alone (when the live value
-      # is already clean). Returns the redaction changeset.
+      # (a value or Proc ->(record), written as a new version so a rebuild lands on it); Redaction::KEEP leaves live
+      # alone. Works on both versioned and non-versioned models.
       def field(record, field, actor:, reason:, value: KEEP, remedy: nil)
         model = record.class
         field = field.to_s
+        unless model < Retcon::Model
+          clear_column(model, [record.id], field, changeset: nil, value:, remedy:)
+          return nil
+        end
+
         nested = !Context.open.nil?
         Retcon.changeset(actor:, kind: 'redaction', message: 'Redaction') do
           changeset = Context.open.changeset(scope: model.retcon_config.scope_for(record))
@@ -36,11 +41,21 @@ module Retcon
         end
       end
 
-      # Deletes a record and scrubs (or deletes) its entire history, tombstones, shred keys and incident edges.
-      # history: :redact (default, or the model's data_policy purge_history; scrubs values/salts and tombstones,
-      # blocks revive, keeps commitments) or :delete (deletes every history row for the record, when even its id's
-      # presence in history is sensitive). destroy: true runs Active Record destroy callbacks without writing a
-      # plaintext tombstone snapshot first.
+      # Sets one or more columns on a record to NULL and scrubs their prior values from version history and tombstones.
+      def nullify(record, *fields, actor:, reason:, value: KEEP)
+        raise ArgumentError, 'nullify needs at least one field' if fields.empty?
+
+        fields.flatten.map { |f| field(record, f, actor:, reason:, value:, remedy: nil) }.last
+      end
+
+      # Replaces a column on a record with a sentinel (a static value or ->(record) { ... }) and scrubs prior values
+      # from version history and tombstones, recording the sentinel as the new head version.
+      def sentinel(record, field, sentinel:, actor:, reason:, value: KEEP)
+        self.field(record, field, actor:, reason:, value:, remedy: sentinel)
+      end
+
+      # Deletes a record and scrubs (or deletes) its entire history, tombstones, shred keys, sidecars and incident
+      # edges.
       def record(record, actor:, reason:, history: nil, destroy: false)
         records([record], model: record.class, actor:, reason:, history:, destroy:, single_id: record.id)
       end
@@ -64,19 +79,12 @@ module Retcon
         end
       end
 
-      # Clears (or replaces) a column across records, scrubbing matching values from history and tombstones when the
-      # model is versioned. Used by Right to be Forgotten nullification as well as direct bulk field redaction.
+      # Clears (or replaces with a static value or ->(record) sentinel proc) a column across records, scrubbing
+      # matching values from history and tombstones when the model is versioned.
       def clear_column(model, ids, field, changeset:, value: KEEP, remedy: nil)
         field = field.to_s
         return 0 if ids.empty?
-
-        unless model < Retcon::Model
-          return 0 if remedy.equal?(KEEP)
-
-          scope = model.unscoped.where(model.primary_key => ids)
-          scope = scope.where(field => value) unless value.equal?(KEEP)
-          return scope.update_all(field => remedy)
-        end
+        return clear_unversioned_column(model, ids, field, value:, remedy:) unless model < Retcon::Model
 
         scrub_field_rows(model, ids, field, changeset, value:, remedy:)[:updated]
       end
@@ -93,9 +101,7 @@ module Retcon
       end
 
       # An automated personal deletion request: reverts the requester's own changes, scrubs the values they wrote,
-      # and pseudonymizes them (when unscoped). Anything else that may hold their data (later edits by others to the
-      # same fields) comes back as a review proposal instead of being touched: a request can't wipe other people's work.
-      # Returns the Revert::Result with the redaction changeset added: { revert:, review:, flagged:, redaction: }.
+      # and pseudonymizes them (when unscoped).
       def erase(target, by:, reason:, scope: nil)
         target = Actor.resolve(target)
         scope = scope&.to_s
@@ -114,9 +120,20 @@ module Retcon
 
       private
 
+      def clear_unversioned_column(model, ids, field, value:, remedy:)
+        return 0 if remedy.equal?(KEEP)
+
+        scope = model.unscoped.where(model.primary_key => ids)
+        scope = scope.where(field => value) unless value.equal?(KEEP)
+        return scope.update_all(field => remedy) unless remedy.is_a?(Proc)
+
+        rows = scope.to_a
+        rows.each { |rec| rec.update_columns(field => remedy.call(rec)) }
+        rows.size
+      end
+
       def scrub_authored_versions(target, changeset, scope:)
-        authored = Changeset.where(author_id: target.id)
-        authored = authored.where(scope:) if scope
+        authored = scope ? Changeset.where(author_id: target.id, scope:) : Changeset.where(author_id: target.id)
         Retcon.models.each_value do |model|
           model.retcon_history.where(changeset_id: authored.select(:id), op: 'set', redacted_by_id: nil)
                .update_all(value: nil, salt: nil, redacted_by_id: changeset.id)
@@ -130,8 +147,7 @@ module Retcon
         version_ids = rows.map(&:id)
         history.where(id: version_ids).update_all(value: nil, salt: nil, redacted_by_id: changeset.id)
         snapshots = scrub_tombstone_field(history, record_ids, field, value)
-        updated = write_field_remedy(model, record_ids, field, changeset, value:, remedy:)
-        { version_ids:, snapshots:, updated: }
+        { version_ids:, snapshots:, updated: write_field_remedy(model, record_ids, field, changeset, value:, remedy:) }
       end
 
       def scrub_tombstone_field(history, record_ids, field, value)
@@ -150,22 +166,19 @@ module Retcon
           live = model.unscoped.find_by(model.primary_key => rid)
           next if !value.equal?(KEEP) && live && !Value.same?(Value.dump(live.read_attribute(field)), Value.dump(value))
 
+          resolved = remedy.is_a?(Proc) ? remedy.call(live || model.new(model.primary_key => rid)) : remedy
           heads = model.retcon_history.heads(rid)
-          if live
-            Projection.update(model, rid, { field => remedy }, seq: changeset.applied_seq, validate: false)
-            updated += 1
-          end
-          model.retcon_history.write(changeset, [{ record_id: rid, op: 'set', field:, value: remedy,
+          Projection.update(model, rid, { field => resolved }, seq: changeset.applied_seq, validate: false) if live
+          updated += 1 if live
+          model.retcon_history.write(changeset, [{ record_id: rid, op: 'set', field:, value: resolved,
                                                    base_seq: heads[field]&.seq }], applied: true)
         end
         updated
       end
 
       def resolve_targets(targets, model)
-        if targets.is_a?(ActiveRecord::Relation)
-          klass = model || targets.klass
-          return [klass, targets.pluck(klass.primary_key)]
-        end
+        return [model || targets.klass, targets.pluck((model || targets.klass).primary_key)] if
+          targets.is_a?(ActiveRecord::Relation)
 
         list = Array(targets).compact
         return [model, []] if list.empty?
@@ -192,6 +205,7 @@ module Retcon
 
       def purge_model_records(model, ids, changeset, mode:, destroy:)
         purge_incident_edges(model, ids, changeset, mode:)
+        model.delete_sidecar_rows(ids) if model.respond_to?(:delete_sidecar_rows)
         delete_live_rows(model, ids, destroy:)
         shred_record_keys(model, ids)
         return { version_ids: [], snapshots: 0, versions_deleted: 0 } unless model < Retcon::Model

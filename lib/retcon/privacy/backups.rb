@@ -55,6 +55,7 @@ module Retcon
       private
 
       def collect_model_exclusions(model, add)
+        model.privacy_sidecar_tables.each { |sidecar| add.call(sidecar, model.name, 'Non-durable sidecar table') }
         note = model.privacy_table_note
         case model.privacy_backup
         when false
@@ -72,8 +73,8 @@ module Retcon
       def model_backup_exposures(model, excluded)
         return [] if model.privacy_allow_unshredded_backup
 
-        unshredded = model.privacy_entries.values.reject(&:shredded?).map(&:field) - ['row']
-        erasable = model.privacy_subjects.select(&:erases?).map(&:column).uniq
+        unshredded = model.privacy_entries.values.reject { |e| e.shredded? || e.sidecar? }.map(&:field) - ['row']
+        erasable = model.privacy_subjects.select(&:erases_plaintext?).map(&:column).uniq
         exposures = live_backup_exposures(model, excluded, unshredded, erasable)
         return exposures unless model < Retcon::Model
 
