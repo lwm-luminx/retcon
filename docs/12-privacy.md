@@ -152,6 +152,24 @@ Retcon::Privacy.crypto_wipe!(user)
 note.shred!                               # deletes a record's own keys (owner: :itself)
 ```
 
+### Shredding keys for related records
+
+When an alert and its replies share the alert's key, select the alerts while their rows still exist.
+Run this in the same transaction as account deletion, before removing the alerts or clearing the reporter ID.
+
+```ruby
+alerts = SafetyAlert.where(reporter_id: user.id, audience_id: audience.id)
+deleted_keys = Retcon::Shred.shred_owners(alerts)
+```
+
+This deletes only keys, leaving the alerts and replies in place. It uses the relation's primary keys in a
+subquery on the same database. The model must have a single primary key. By default all keys for matching owners
+are deleted. Use `scope:` and `purpose:` as with `Shred.shred` to narrow the key selection. A positive count clears
+the current `Shred.cached` key cache and emits one `shredded.retcon` event with the owner type, scope, purpose and
+key count. Separate requests retain their own caches until their blocks end.
+
+### Key rotation
+
 Set `Retcon::Shred.key_encryption_key` (32 bytes; in Rails,
 `Rails.application.key_generator.generate_key('retcon shred', 32)`) to wrap stored keys. Rotate the secret it comes
 from without losing data through `Retcon::Shred.previous_key_encryption_keys` and `Retcon::Shred.rewrap!`.

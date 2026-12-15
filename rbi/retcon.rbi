@@ -381,11 +381,11 @@ module Retcon
     sig { params(model: T.untyped, full: T::Boolean, batch_size: ::Integer).returns(T.untyped) }
     def sweep(model, full: T.unsafe(nil), batch_size: T.unsafe(nil)); end
 
-    sig { params(model: T.untyped, batch_size: T.untyped, actor: T.untyped).returns(T.untyped) }
-    def self.genesis(model, batch_size:, actor:); end
+    sig { params(model: T.untyped, batch_size: T.untyped, actor: T.untyped, max_batches: T.nilable(::Integer)).returns(T.untyped) }
+    def self.genesis(model, batch_size:, actor:, max_batches: T.unsafe(nil)); end
 
-    sig { params(model: T.untyped, batch_size: T.untyped, actor: T.untyped).returns(T.untyped) }
-    def genesis(model, batch_size:, actor:); end
+    sig { params(model: T.untyped, batch_size: T.untyped, actor: T.untyped, max_batches: T.nilable(::Integer)).returns(T.untyped) }
+    def genesis(model, batch_size:, actor:, max_batches: T.unsafe(nil)); end
 
     sig { params(model: T.untyped, batch_size: T.untyped).returns(T.untyped) }
     def self.sweep_digests(model, batch_size); end
@@ -428,6 +428,82 @@ end
 module Retcon
   module Edge
     extend ::ActiveSupport::Concern
+
+    module ClassMethods
+      sig { params(subject: T.untyped, predicate: T.untyped, discriminator: T.untyped, to: T.nilable(T.class_of(::ActiveRecord::Base))).returns(::Retcon::EdgeSet) }
+      def edges(subject, predicate, discriminator: T.unsafe(nil), to: T.unsafe(nil)); end
+
+      sig { params(subject: T.untyped, predicate: T.untyped, object: T.untyped, attributes: T.untyped, discriminator: T.untyped, fields: T.untyped).returns(::ActiveRecord::Base) }
+      def link!(subject, predicate, object, attributes = T.unsafe(nil), discriminator: T.unsafe(nil), **fields); end
+
+      sig { params(subject: T.untyped, predicate: T.untyped, object: T.untyped, attributes: T.untyped, discriminator: T.untyped, fields: T.untyped).returns(::ActiveRecord::Base) }
+      def add_edge!(subject, predicate, object, attributes = T.unsafe(nil), discriminator: T.unsafe(nil), **fields); end
+
+      sig { params(subject: T.untyped, predicate: T.untyped, object: T.untyped, discriminator: T.untyped).returns(T.nilable(::ActiveRecord::Base)) }
+      def unlink!(subject, predicate, object, discriminator: T.unsafe(nil)); end
+
+      sig { params(subject: T.untyped, predicate: T.untyped, object: T.untyped, discriminator: T.untyped).returns(T.nilable(::ActiveRecord::Base)) }
+      def remove_edge!(subject, predicate, object, discriminator: T.unsafe(nil)); end
+
+      sig { params(subject: T.untyped, predicate: T.untyped, objects: T.untyped, discriminator: T.untyped, to: T.nilable(T.class_of(::ActiveRecord::Base))).returns(T::Array[::ActiveRecord::Base]) }
+      def set_edges!(subject, predicate, objects, discriminator: T.unsafe(nil), to: T.unsafe(nil)); end
+    end
+  end
+
+  class EdgeSet
+    sig { params(model: T.class_of(::ActiveRecord::Base), subject: T.untyped, predicate: T.untyped, discriminator: T.untyped, to: T.nilable(T.class_of(::ActiveRecord::Base))).void }
+    def initialize(model, subject, predicate, discriminator: T.unsafe(nil), to: T.unsafe(nil)); end
+
+    sig { params(object: T.untyped).returns(T::Hash[::String, T.untyped]) }
+    def identity(object); end
+
+    sig { params(object: T.untyped, attributes: T.untyped).returns(::ActiveRecord::Base) }
+    def add!(object, attributes = T.unsafe(nil)); end
+
+    sig { params(object: T.untyped).returns(T.nilable(::ActiveRecord::Base)) }
+    def remove!(object); end
+
+    sig { returns(T::Array[::ActiveRecord::Base]) }
+    def clear!; end
+
+    sig { params(objects: T.untyped).returns(T::Array[::ActiveRecord::Base]) }
+    def replace!(objects); end
+
+    sig { params(objects: T.untyped).returns(T::Array[::ActiveRecord::Base]) }
+    def union!(objects); end
+
+    sig { params(objects: T.untyped).returns(T::Array[::ActiveRecord::Base]) }
+    def intersection!(objects); end
+
+    sig { params(objects: T.untyped).returns(T::Array[::ActiveRecord::Base]) }
+    def difference!(objects); end
+
+    sig { params(objects: T.untyped).returns(T::Array[::ActiveRecord::Base]) }
+    def symmetric_difference!(objects); end
+
+    sig { params(object: T.untyped).returns(T::Boolean) }
+    def include?(object); end
+
+    sig { params(objects: T.untyped).returns(T::Boolean) }
+    def subset?(objects); end
+
+    sig { params(objects: T.untyped).returns(T::Boolean) }
+    def proper_subset?(objects); end
+
+    sig { params(objects: T.untyped).returns(T::Boolean) }
+    def superset?(objects); end
+
+    sig { params(objects: T.untyped).returns(T::Boolean) }
+    def proper_superset?(objects); end
+
+    sig { params(objects: T.untyped).returns(T::Boolean) }
+    def disjoint?(objects); end
+
+    sig { params(objects: T.untyped).returns(T::Boolean) }
+    def intersect?(objects); end
+
+    sig { params(objects: T.untyped).returns(T::Boolean) }
+    def same_members?(objects); end
   end
 end
 
@@ -1131,6 +1207,31 @@ module Retcon
 end
 
 module Retcon
+  module Progressive
+    extend ::ActiveSupport::Concern
+
+    STAGES = T.let(T.unsafe(nil), T::Array[::Symbol])
+
+    sig { params(model: T.class_of(::ActiveRecord::Base)).returns(T::Array[::String]) }
+    def self.missing_schema(model); end
+
+    module ClassMethods
+      sig { params(stage: T.any(::Symbol, ::String), edge: T.nilable(T::Hash[::Symbol, T.untyped]), blk: T.untyped).returns(T.class_of(::ActiveRecord::Base)) }
+      def progressive_retcon(stage: T.unsafe(nil), edge: T.unsafe(nil), &blk); end
+
+      sig { returns(::Symbol) }
+      def retcon_stage; end
+
+      sig { returns(T::Boolean) }
+      def retcon_enabled?; end
+
+      sig { returns(T::Hash[::Symbol, T.untyped]) }
+      def retcon_status; end
+    end
+  end
+end
+
+module Retcon
   module Projection
     class Watcher
       sig { returns(T.untyped) }
@@ -1224,6 +1325,9 @@ module Retcon
       def sync?; end
 
       sig { returns(T::Boolean) }
+      def on_demand?; end
+
+      sig { returns(T::Boolean) }
       def deferred?; end
 
       sig { params(source: T.untyped, key: T.untyped, blk: T.untyped).returns(T::Array[::Retcon::Projection::Watcher]) }
@@ -1231,6 +1335,12 @@ module Retcon
 
       sig { params(blk: T.untyped).returns(T.untyped) }
       def scopes(&blk); end
+
+      sig { params(blk: T.untyped).returns(T.untyped) }
+      def expand_keys(&blk); end
+
+      sig { params(keys: T::Array[T.untyped]).returns(T::Array[T.untyped]) }
+      def affected_keys(keys); end
 
       sig { params(blk: T.untyped).returns(T.untyped) }
       def compute(&blk); end
@@ -1264,6 +1374,12 @@ module Retcon
         sig { returns(::Integer) }
         def lag; end
 
+        sig { params(key: T.untyped).returns(T.nilable(::ActiveRecord::Base)) }
+        def fetch_projection!(key); end
+
+        sig { params(keys: T.untyped).returns(::Integer) }
+        def invalidate!(keys); end
+
         sig { params(keys: T.untyped, seq: T.nilable(::Integer)).returns(::Integer) }
         def refresh!(keys, seq: T.unsafe(nil)); end
 
@@ -1278,6 +1394,9 @@ module Retcon
 
         sig { params(touched_by_model: T::Hash[T.class_of(::ActiveRecord::Base), T::Array[T.untyped]], captured_by_model: T::Hash[T.class_of(::ActiveRecord::Base), T::Array[T::Hash[::String, T.untyped]]]).returns(T::Array[T.untyped]) }
         def keys_for_changes(touched_by_model, captured_by_model = T.unsafe(nil)); end
+
+        sig { params(key: T.untyped).returns(T.untyped) }
+        def lock_projection_key(key); end
 
         sig { returns(::Retcon::Projection::Definition) }
         def require_projection!; end
@@ -1733,6 +1852,12 @@ module Retcon
 
     sig { params(owner: ::Retcon::Shred::Owner, scope: T.untyped, purpose: T.untyped).returns(::Integer) }
     def self.shred(owner, scope: T.unsafe(nil), purpose: T.unsafe(nil)); end
+
+    sig { params(owners: T.untyped, scope: T.untyped, purpose: T.untyped).returns(::Integer) }
+    def self.shred_owners(owners, scope: T.unsafe(nil), purpose: T.unsafe(nil)); end
+
+    sig { params(keys: T.untyped, event: T.untyped).returns(::Integer) }
+    def self.delete_keys(keys, **event); end
 
     sig { params(blobs: T.untyped).returns(::Integer) }
     def self.shred_blobs(blobs); end

@@ -72,15 +72,11 @@ module Retcon
       end
 
       def shred_owned_record_keys(model, ids, scope:)
-        keys = Shred::Key.where(owner_type: model.polymorphic_name, owner_id: ids.map(&:to_s))
+        type = model.polymorphic_name
+        string_ids = ids.map(&:to_s)
+        keys = Shred::Key.where(owner_type: type, owner_id: string_ids)
         keys = filter_record_key_scopes(keys, scope) unless scope == :all
-        count = keys.delete_all
-        if count.positive?
-          Context.state[:shred_keyring]&.clear
-          Retcon.instrument(:shredded, owner_type: model.polymorphic_name, owner_id: ids.map(&:to_s), scope:,
-                                       keys: count)
-        end
-        count
+        Shred.delete_keys(keys, owner_type: type, owner_id: string_ids, scope:)
       end
 
       def filter_record_key_scopes(keys, scope)

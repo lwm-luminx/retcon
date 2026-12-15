@@ -102,12 +102,22 @@ module Retcon
       def shred(owner, scope: :all, purpose: nil)
         type, id = identify(owner)
         keys = scoped_keys_relation(Key.where(owner_type: type, owner_id: id), scope:, purpose:)
-        count = keys.delete_all
-        if count.positive?
-          Context.state[:shred_keyring]&.clear
-          Retcon.instrument(:shredded, owner_type: type, owner_id: id, scope:, purpose:, keys: count)
-        end
-        count
+        delete_keys(keys, owner_type: type, owner_id: id, scope:, purpose:)
+      end
+
+      # Shred keys for a filtered relation of owners in one DELETE, without loading records or collecting ids.
+      # The subquery must run before deleting the owners. Key.owner_id stores even UUID and integer ids as text.
+      def shred_owners(owners, scope: :all, purpose: nil)
+        raise ArgumentError, 'expected an Active Record relation' unless owners.is_a?(ActiveRecord::Relation)
+
+        model = owners.klass
+        raise ArgumentError, 'owners need a single primary key' unless model.primary_key.is_a?(String)
+
+        type = model.polymorphic_name
+        id = model.arel_table[model.primary_key]
+        ids = owners.reselect(Arel.sql('CAST(? AS text)', id))
+        keys = scoped_keys_relation(Key.where(owner_type: type, owner_id: ids), scope:, purpose:)
+        delete_keys(keys, owner_type: type, scope:, purpose:)
       end
 
       # Deletes the keys embedded in the given ciphertexts (rs1:...). Returns how many keys were deleted.
@@ -117,10 +127,17 @@ module Retcon
         ids = Array(blobs).filter_map { |b| key_id(b) }.uniq
         return 0 if ids.empty?
 
-        count = Key.where(id: ids).delete_all
+        delete_keys(Key.where(id: ids), key_ids: ids)
+      end
+
+      # Shared by redaction and privacy scrubbing so every deletion invalidates preloaded keys before callbacks.
+      def delete_keys(keys, **event)
+        raise ArgumentError, 'expected shred keys' unless keys.is_a?(ActiveRecord::Relation) && keys.klass == Key
+
+        count = keys.delete_all
         if count.positive?
           Context.state[:shred_keyring]&.clear
-          Retcon.instrument(:shredded, key_ids: ids, keys: count)
+          Retcon.instrument(:shredded, **event, keys: count)
         end
         count
       end

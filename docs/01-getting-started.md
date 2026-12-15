@@ -53,6 +53,58 @@ Rows that existed before retcon have no history yet. Give them a starting point 
 Venue.retcon_genesis!   # one "Genesis" changeset per batch of 500 rows
 ```
 
+## Progressive adoption
+
+Use `Retcon::Progressive` in place of directly including `Retcon::Model` or `Retcon::Edge`. Choose a stage
+per model at class load and restart web and job processes when changing it. Existing models that include
+`Retcon::Model` directly keep their current behavior.
+
+```ruby
+class Venue < ApplicationRecord
+  include Retcon::Progressive
+
+  progressive_retcon stage: ENV.fetch('VENUE_RETCON_STAGE', 'off') do
+    only :name, :address
+    scope(&:audience_id)
+  end
+end
+```
+
+| Stage | Ordinary saves and destroys |
+| --- | --- |
+| `:off` (default) | No Retcon history callbacks, actor requirement or history registration. Safe to declare before migration. |
+| `:capture` | Write history. Report stale edits and let the ordinary save proceed. Explicit version bases and `:raise` or `:skip` overrides still apply. |
+| `:enforce` | Write history and raise `Retcon::Conflict` on stale edits by default. |
+
+Both active stages honor the application's actor policy. Capture writes real history and can overwrite a concurrent
+change. The `conflict_observed.retcon` notification contains the model name, record ID and conflicting field names.
+It fires during the save, before commit. Subscribe with `ActiveSupport::Notifications.subscribed` or `subscribe`.
+An explicit proposal still follows the proposal's own conflict policy.
+
+1. Deploy in `:off`. Run the shared migration once, then `version_table` for each selected table.
+   Call `Venue.retcon_status`. Its `missing` list checks the tables, live columns, sequence and dirty trigger.
+   Once present, `pending` counts rows without a sequence and `dirty` counts previously recorded rows marked
+   for reconciliation. These are unscoped table counts. They do not detect missing rows or verify every digest.
+2. Switch to `:capture`. Run a bounded batch job repeatedly. Each call returns the number of rows seeded.
+   Jobs resume from rows whose sequence is still null. Concurrent edits seed a row before applying an edit.
+3. Once older writers have drained, sweep and verify. Repeat the full sweep after broadening `only` so untouched
+   rows gain history for newly tracked fields. Values predating capture cannot be reconstructed.
+4. Switch to `:enforce` when callers can handle conflicts. To relax enforcement, return to `:capture`.
+   Returning to `:off` removes history registration and stops tracking changes. Keep capture enabled for
+   tables used by history redaction or stored projections.
+
+```ruby
+Venue.retcon_genesis!(batch_size: 250, max_batches: 4)
+Venue.retcon_status
+Venue.retcon_sweep!(full: true)
+Retcon.verify(Venue, sample: 500)
+```
+
+For a join model, pass `edge: { subject: :venue_id, predicate: :kind, object: :person_id }` to
+`progressive_retcon`. Its edge methods become available in either active stage. Guard optional declarations
+such as computed columns with `retcon_enabled?`. Keep privacy declarations independent. The `only` list
+selects field versions, while a destroy still saves a full tombstone snapshot for revival.
+
 ## Make attributed changes
 
 Wrap changes in `Retcon.as` to say who made them:

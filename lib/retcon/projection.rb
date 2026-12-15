@@ -184,10 +184,13 @@ module Retcon
           klass.retcon_recompute!(ids) if ids.any?
         end
         models.each_value do |proj|
-          next unless proj.projection_definition&.sync?
+          defn = proj.projection_definition
+          next if !defn || defn.deferred?
 
           keys = proj.keys_for_changes(touched, captured)
-          proj.refresh!(keys, seq:) if keys.any?
+          next if keys.empty?
+
+          defn.on_demand? ? proj.invalidate!(keys) : proj.refresh!(keys, seq:)
         end
       ensure
         Context.state[:projecting] = false

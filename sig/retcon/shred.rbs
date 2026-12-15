@@ -30,6 +30,8 @@ module Retcon
     def self.compose_scope: (?_ToS? scope, ?purpose: _ToS?) -> String?
     def self.key_for: (owner owner, ?scope: _ToS?, ?purpose: _ToS?, ?create: bool) -> Key?
     def self.shred: (owner owner, ?scope: _ToS | :all | nil, ?purpose: _ToS?) -> Integer
+    def self.shred_owners: (untyped owners, ?scope: _ToS | :all | nil, ?purpose: _ToS?) -> Integer
+    def self.delete_keys: (untyped keys, **untyped event) -> Integer
     def self.shred_blobs: (Array[untyped] | untyped blobs) -> Integer
     def self.encrypt: (untyped value, Key key, context: String) -> String?
     def self.decrypt: (untyped blob, context: String) -> untyped

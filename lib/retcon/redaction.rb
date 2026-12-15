@@ -262,10 +262,9 @@ module Retcon
         return unless Retcon.connection.data_source_exists?(Shred::TABLE)
 
         string_ids = ids.map(&:to_s)
-        count = Shred::Key.where(owner_type: model.polymorphic_name, owner_id: string_ids).delete_all
-        return unless count.positive?
-
-        Retcon.instrument(:shredded, owner_type: model.polymorphic_name, owner_id: string_ids, scope: :all, keys: count)
+        type = model.polymorphic_name
+        keys = Shred::Key.where(owner_type: type, owner_id: string_ids)
+        Shred.delete_keys(keys, owner_type: type, owner_id: string_ids, scope: :all)
       end
 
       def redact_model_history(model, ids, changeset)

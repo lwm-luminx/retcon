@@ -13,8 +13,14 @@ module Retcon
     # before every update and destroy.
     def lock_and_catch_up(record)
       model = record.class
-      seq, dirty = model.unscoped.lock.where(model.primary_key => record.id).pick(:retcon_seq, :retcon_dirty)
-      return unless dirty || seq.nil?
+      locked = model.unscoped.lock.where(model.primary_key => record.id)
+      if model < Progressive
+        live = locked.first
+        return if live&.retcon_seq && !live.retcon_dirty && live.retcon_digest == Projection.digest(live)
+      else
+        seq, dirty = locked.pick(:retcon_seq, :retcon_dirty)
+        return unless dirty || seq.nil?
+      end
 
       catch_up(model, [record.id])
     end
@@ -48,11 +54,24 @@ module Retcon
     end
 
     # Writes genesis changesets for rows with no history, a batch per changeset.
-    def genesis(model, batch_size:, actor:)
+    def genesis(model, batch_size:, actor:, max_batches: nil)
+      unless batch_size.is_a?(Integer) && batch_size.positive?
+        raise ArgumentError, 'batch_size must be a positive integer'
+      end
+      unless max_batches.nil? || (max_batches.is_a?(Integer) && max_batches.positive?)
+        raise ArgumentError, 'max_batches must be a positive integer'
+      end
+
       count = 0
-      model.unscoped.where(retcon_seq: nil).in_batches(of: batch_size) do |batch|
-        model.transaction { write(model, batch.to_a, kind: 'genesis', actor:) }
-        count += batch.size
+      batches = model.unscoped.where(retcon_seq: nil).in_batches(of: batch_size)
+      batches.each_with_index do |batch, index|
+        # Recheck eligibility under lock so an edit or a second worker cannot create duplicate history.
+        count += model.transaction do
+          records = batch.order(model.primary_key).lock.to_a
+          write(model, records, kind: 'genesis', actor:)
+          records.size
+        end
+        break if max_batches && index + 1 >= max_batches
       end
       count
     end

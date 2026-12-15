@@ -55,9 +55,12 @@ module Retcon
                        ?allow_unshredded_backup: bool, ?note: String?, ?scopes: untyped) -> void
       def composite_key?: () -> bool
       def sync?: () -> bool
+      def on_demand?: () -> bool
       def deferred?: () -> bool
       def watches: (untyped source, ?key: untyped) ?{ (Hash[String, untyped]) -> untyped } -> Array[Watcher]
       def scopes: () { () -> untyped } -> untyped
+      def expand_keys: () { (Array[untyped]) -> Array[untyped] } -> untyped
+      def affected_keys: (Array[untyped] keys) -> Array[untyped]
       def compute: () { (untyped) -> (Hash[Symbol | String, untyped]?) } -> untyped
       def validate!: () -> void
 
@@ -77,6 +80,8 @@ module Retcon
         def projection_name: () -> String
         def cursor_seq: () -> Integer
         def lag: () -> Integer
+        def fetch_projection!: (untyped key) -> ActiveRecord::Base?
+        def invalidate!: (untyped keys) -> Integer
         def refresh!: (untyped keys, ?seq: Integer?) -> Integer
         def catch_up!: (?limit: Integer?) -> { changesets: Integer, refreshed: Integer, last_seq: Integer }
         def rebuild!: (?batch_size: Integer) -> Integer
@@ -85,6 +90,7 @@ module Retcon
 
         private
 
+        def lock_projection_key: (untyped key) -> untyped
         def require_projection!: () -> Definition
         def current_head_seq: () -> Integer
         def normalize_keys: (untyped keys, Definition defn) -> Array[untyped]

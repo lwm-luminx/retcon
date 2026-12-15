@@ -31,7 +31,7 @@ module Retcon
 
     # Declarative configuration of a standalone persisted projection model.
     class Definition
-      MODES = %i[sync deferred].freeze
+      MODES = %i[sync deferred on_demand].freeze
 
       attr_reader :model, :mode, :key_columns, :backup, :allow_unshredded_backup, :note, :watchers,
                   :scopes_proc, :compute_proc
@@ -39,7 +39,7 @@ module Retcon
       def initialize(model, mode: :sync, key: nil, backup: true, allow_unshredded_backup: false, note: nil,
                      scopes: nil)
         sym = mode.to_sym
-        raise ArgumentError, 'projection mode must be :sync or :deferred' unless MODES.include?(sym)
+        raise ArgumentError, 'projection mode must be :sync, :deferred or :on_demand' unless MODES.include?(sym)
         raise ArgumentError, 'projection backup must be true or false' unless [true, false].include?(backup)
 
         @model = model
@@ -57,6 +57,8 @@ module Retcon
 
       def sync? = @mode == :sync
 
+      def on_demand? = @mode == :on_demand
+
       def deferred? = @mode == :deferred
 
       def watches(source, key: :id, &block)
@@ -65,6 +67,17 @@ module Retcon
 
       def scopes(&block)
         @scopes_proc = block
+      end
+
+      # Expand the complete batch of old and new watcher keys to dependent projection keys.
+      def expand_keys(&block)
+        @expand_keys = block
+      end
+
+      def affected_keys(keys)
+        return keys if keys.empty? || !@expand_keys
+
+        (keys + @expand_keys.call(keys.uniq)).uniq
       end
 
       def compute(&block)
@@ -114,6 +127,36 @@ module Retcon
           Changeset.applied.where('applied_seq > ?', cursor_seq).count
         end
 
+        # Cache misses and invalidations take the same transaction lock, including when the row is absent.
+        def fetch_projection!(key)
+          defn = require_projection!
+          raise ArgumentError, 'fetch_projection! requires an on-demand projection' unless defn.on_demand?
+
+          key = cast_key(key, defn)
+          raise ArgumentError, 'invalid projection key' if key.nil?
+
+          attrs = key_attributes(defn, key)
+          uncached do
+            find_by(attrs) || transaction do
+              lock_projection_key(key)
+              find_by(attrs) || begin
+                persist_projected_key(defn, key, current_head_seq, Time.current)
+                find_by(attrs)
+              end
+            end
+          end
+        end
+
+        def invalidate!(keys)
+          defn = require_projection!
+          transaction do
+            normalize_keys(keys, defn).sort_by(&:to_s).sum do |key|
+              lock_projection_key(key)
+              unscoped.where(key_attributes(defn, key)).delete_all
+            end
+          end
+        end
+
         # Recomputes and persists (or deletes, when compute returns nil) the given projection keys.
         def refresh!(keys, seq: nil)
           defn = require_projection!
@@ -122,7 +165,16 @@ module Retcon
 
           stamp = seq || current_head_seq
           now = Time.current
-          unique.each { |key| persist_projected_key(defn, key, stamp, now) }
+          if defn.on_demand?
+            transaction do
+              unique.sort_by(&:to_s).each do |key|
+                lock_projection_key(key)
+                persist_projected_key(defn, key, stamp, now)
+              end
+            end
+          else
+            unique.each { |key| persist_projected_key(defn, key, stamp, now) }
+          end
           Cursor.advance!(projection_name, stamp) if defn.sync? && seq
           unique.size
         end
@@ -137,7 +189,7 @@ module Retcon
           return { changesets: 0, refreshed: 0, last_seq: from_seq } if sets.empty?
 
           last_seq = sets.last.applied_seq
-          keys = keys_from_changeset_ids(defn, sets.map(&:id))
+          keys = defn.affected_keys(keys_from_changeset_ids(defn, sets.map(&:id)))
           keys += existing_keys(defn) if sets.any? { |cs| cs.kind == 'redaction' }
           refreshed = refresh!(keys, seq: last_seq)
           Cursor.advance!(projection_name, last_seq)
@@ -163,7 +215,7 @@ module Retcon
 
         def keys_for_changes(touched_by_model, captured_by_model = {})
           defn = require_projection!
-          defn.watchers.flat_map do |watcher|
+          keys = defn.watchers.flat_map do |watcher|
             src = watcher.source_model
             next [] unless src
 
@@ -171,9 +223,15 @@ module Retcon
             cap = captured_by_model.fetch(src, [])
             watcher.keys_for(ids, composite: defn.composite_key?, captured: cap)
           end
+          defn.affected_keys(keys)
         end
 
         private
+
+        def lock_projection_key(key)
+          token = Digest::SHA256.digest(JSON.generate([table_name, key])).unpack1('q>')
+          connection.execute("SELECT pg_advisory_xact_lock(#{token})")
+        end
 
         def require_projection!
           projection_definition or raise Error, "#{name} has no projection block"

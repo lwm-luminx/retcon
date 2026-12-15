@@ -59,6 +59,47 @@ RSpec.describe 'Declarative persisted projections and computed columns' do
     Retcon::Projection.models.delete('AudiencePostStatSpec')
   end
 
+  describe 'on-demand projections' do
+    let(:cards) { build_venue_card_class(mode: :on_demand) }
+
+    it 'fills on first read and invalidates both ends of a move' do
+      Retcon.as(alice) do
+        a = Venue.create!(name: 'A')
+        b = Venue.create!(name: 'B')
+        event = Event.create!(name: 'Bingo', venue: a)
+        expect(cards.count).to eq(0)
+        expect(cards.fetch_projection!(a.id).event_names).to eq(['Bingo'])
+        expect(cards.fetch_projection!(b.id).event_names).to eq([])
+        event.update!(venue: b)
+        expect(cards.count).to eq(0)
+        expect(cards.fetch_projection!(b.id).event_names).to eq(['Bingo'])
+      end
+    end
+
+    it 'expands watcher keys for dependent rows and supports an explicit warm-up' do
+      a = Retcon.as(alice) { Venue.create!(name: 'A') }
+      b = Retcon.as(alice) { Venue.create!(name: 'B') }
+      cards.projection_definition.expand_keys { |keys| keys.include?(a.id) ? [b.id] : [] }
+      expect(cards.refresh!([a.id, b.id])).to eq(2)
+      expect(cards.count).to eq(2)
+      Retcon.as(alice) { a.update!(name: 'Updated') }
+      expect(cards.count).to eq(0)
+    end
+
+    it 'reuses hits, rolls back eviction, and leaves missing owners uncached' do
+      v = Retcon.as(alice) { Venue.create!(name: 'A') }
+      first = cards.fetch_projection!(v.id)
+      expect(cards.fetch_projection!(v.id).updated_at).to eq(first.updated_at)
+      cards.transaction(requires_new: true) do
+        expect(cards.invalidate!(v.id)).to eq(1)
+        raise ActiveRecord::Rollback
+      end
+      expect(cards.exists?(v.id)).to be(true)
+      Retcon.as(alice) { v.destroy! }
+      expect(cards.fetch_projection!(v.id)).to be_nil
+    end
+  end
+
   describe 'standalone synchronous projections (Retcon::Projection::Model)' do
     it 'proactively updates across creates, moves, edges, proposals, reverts and purges' do
       cards = build_venue_card_class

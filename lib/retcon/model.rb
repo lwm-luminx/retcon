@@ -37,7 +37,7 @@ module Retcon
 
       # Per-field base versions for the next save: {field => seq}, or one seq for every field.
       attr_writer :retcon_base
-      # :raise (the default) or :skip, for fields that conflict on the next save.
+      # Override conflict handling on the next save with :raise or :skip.
       attr_writer :retcon_on_conflict
       # The FieldConflicts left out of the last save (with retcon_on_conflict = :skip).
       attr_reader :retcon_conflicts
@@ -89,10 +89,9 @@ module Retcon
       # Rows written outside Retcon, caught up into history: see Retcon::Drift.
       def retcon_sweep!(full: false, batch_size: 500) = Drift.sweep(self, full:, batch_size:)
 
-      # Writes Retcon columns without history for rows that have none (run before the first sweep, or let the sweep
-      # do it as genesis changesets).
-      def retcon_genesis!(batch_size: 500, actor: Actor.named('import', 'genesis'))
-        Drift.genesis(self, batch_size:, actor:)
+      # Seed existing rows in resumable batches. A later call skips rows that already have history.
+      def retcon_genesis!(batch_size: 500, max_batches: nil, actor: Actor.named('import', 'genesis'))
+        Drift.genesis(self, batch_size:, max_batches:, actor:)
       end
     end
 
@@ -115,7 +114,12 @@ module Retcon
 
     def retcon_base = @retcon_base
 
-    def retcon_on_conflict = @retcon_on_conflict || :raise
+    def retcon_on_conflict
+      return @retcon_on_conflict if %i[raise skip].include?(@retcon_on_conflict)
+      return :report if @retcon_base.nil? && self.class < Progressive && self.class.retcon_stage == :capture
+
+      :raise
+    end
 
     private
 
@@ -196,6 +200,10 @@ module Retcon
                                                head_seq: head.seq, current: head.value, proposed: Value.dump(to))
       end
       return if @retcon_conflicts.empty?
+      if retcon_on_conflict == :report
+        return Retcon.instrument(:conflict_observed, model: self.class.name, record_id: id,
+                                                     fields: @retcon_conflicts.map(&:field))
+      end
       raise Conflict, @retcon_conflicts unless retcon_on_conflict == :skip
 
       @retcon_conflicts.each { |c| restore_attributes([c.field]) }

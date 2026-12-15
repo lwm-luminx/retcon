@@ -27,6 +27,9 @@ Retcon.revert_actor(vandal, actor: staff)                                # drops
 Retcon::Redaction.field(venue, :phone, actor: staff, reason: 'privacy')  # scrubs a value from history
 ```
 
+For an existing application, [roll out one model at a time](docs/01-getting-started.md#progressive-adoption).
+Start with ordinary writes, capture history while reporting conflicts, then enforce stale-edit checks.
+
 ## How it works
 
 - **History is the source of truth.** Each versioned table gets a history table of immutable field-level versions,
@@ -58,6 +61,7 @@ Retcon::Redaction.field(venue, :phone, actor: staff, reason: 'privacy')  # scrub
   (`Privacy.crypto_wipe!`).
 - **Edges.** Graph edges (subject, predicate, object) are versioned rows that revive by triple, and removed edges
   leave the live table, so [graph_query](https://github.com/lwm-luminx/graph_query) walks only live ones.
+  [Edit outgoing sets](docs/09-edges.md) with `set_edges!`, union, intersection or difference and compare membership.
 
 ## Install
 

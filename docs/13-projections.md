@@ -86,6 +86,18 @@ Multiple edits to the same key across a batch of changesets are coalesced so `co
 Catching up across a `redaction` changeset also re-evaluates existing projected keys so purged or forgotten data is
 always evicted even when history rows were scrubbed or deleted.
 
+### On-demand caching
+
+Use `projection mode: :on_demand, backup: false` with the same `watches` and `compute` declarations.
+A watched write evicts affected rows in its transaction. `VenueCard.fetch_projection!(venue.id)` reads the
+cached row, or computes and stores it on a miss. A nil result leaves no cached row. Concurrent misses and
+evictions share a PostgreSQL transaction advisory lock per key. Use `VenueCard.invalidate!([id])` to explicitly
+evict a key and `VenueCard.refresh!([id])` to warm it. A rebuild explicitly warms all candidates.
+
+For transitive dependencies, add `expand_keys { |ids| additional_ids_for(ids) }` in the projection block.
+Retcon passes the distinct watched keys, including former and current owners, and combines the returned keys
+with them before synchronous refresh, on-demand eviction or deferred catch-up.
+
 ### Pausing, rebuilding and verifying
 
 ```ruby
