@@ -104,6 +104,16 @@ RSpec.describe 'Redaction' do
       expect(Retcon.as(alice) { Link.link!(venue, :hosts, event) }.id).not_to eq(live_edge.id)
     end
 
+    it 'stops decrypting cached ciphertext as soon as its owner is purged' do
+      note = Retcon.as(alice) { Note.create!(body: 'sensitive', author: 'sam') }
+      blob = Note.where(id: note.id).pick(:body)
+      Retcon::Shred.cached do
+        Retcon::Shred.preload([blob])
+        note.retcon_purge!(actor: staff, reason: 'erase')
+        expect(Retcon::Shred.decrypt(blob, context: 'notes.body')).to be_nil
+      end
+    end
+
     it 'hard-deletes history rows and withdraws empty proposals when history: :delete' do
       proposal = Retcon.propose(actor: doxxer) { |p| p.update(venue, phone: '555-1212') }
       cs = Retcon::Redaction.record(venue, actor: staff, reason: 'sealed', history: :delete)

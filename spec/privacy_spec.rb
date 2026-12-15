@@ -36,6 +36,52 @@ RSpec.describe 'Privacy and crypto-shredding' do
       expect([a, b].map { |b| described_class.decrypt(b, context: 'c') }).to eq([nil, 'y'])
     end
 
+    it 'shreds only matching owners and invalidates preloaded keys without loading the relation' do
+      staff = Retcon::Actor.named('user', 'staff')
+      venues = Retcon.as(staff) { %w[a a b].map { |audience| Venue.create!(name: 'Hall', audience:) } }
+      owners = Venue.where(audience: 'a').select(:name)
+      blobs = [*venues, ['Other', venues.first.id]].map do |owner|
+        described_class.encrypt('x', described_class.key_for(owner), context: 'c')
+      end
+      described_class.cached do
+        described_class.preload(blobs)
+        expect(described_class.shred_owners(owners)).to eq(2)
+        expect(blobs.map { |blob| described_class.decrypt(blob, context: 'c') }).to eq([nil, nil, 'x', 'x'])
+        expect(described_class.shred_owners(owners)).to eq(0)
+      end
+      expect(owners).not_to be_loaded
+    end
+
+    it 'respects scope and purpose for bulk shredding' do
+      venue = Retcon.as(Retcon::Actor.named('user', 'staff')) { Venue.create!(name: 'Hall') }
+      owners = Venue.where(id: venue.id)
+      described_class.key_for(venue, scope: 'a', purpose: :chat)
+      described_class.key_for(venue, scope: 'b', purpose: :chat)
+      described_class.key_for(venue, scope: 'a')
+      expect(described_class.shred_owners(owners.none)).to eq(0)
+      expect(described_class.shred_owners(owners, scope: 'a', purpose: :chat)).to eq(1)
+      expect(described_class.key_for(venue, scope: 'a', purpose: :chat, create: false)).to be_nil
+      expect(described_class.shred_owners(owners, purpose: :chat)).to eq(1)
+      expect(described_class.shred_owners(owners, scope: 'a')).to eq(1)
+    end
+
+    it 'reports the count once for integer owners, including when retried' do
+      event = Retcon.as(Retcon::Actor.named('user', 'staff')) { Event.create!(name: 'Show') }
+      described_class.key_for(event)
+      notifications = []
+      listener = ->(*, payload) { notifications << payload }
+      ActiveSupport::Notifications.subscribed(listener, 'shredded.retcon') do
+        2.times { described_class.shred_owners(Event.where(id: event.id)) }
+      end
+      expect(notifications).to eq([{ owner_type: 'Event', scope: :all, purpose: nil, keys: 1 }])
+      expect(Event.exists?(event.id)).to be(true)
+    end
+
+    it 'rejects non-owner input and deletion of unrelated rows' do
+      expect { described_class.shred_owners([]) }.to raise_error(ArgumentError)
+      expect { described_class.delete_keys(Venue.all) }.to raise_error(ArgumentError)
+    end
+
     it 'wraps stored keys under the key encryption key' do
       described_class.key_encryption_key = SecureRandom.random_bytes(32)
       key = described_class.key_for(%w[User 5])

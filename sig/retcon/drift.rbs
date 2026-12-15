@@ -18,7 +18,7 @@ module Retcon
     def self?.sweep: (untyped model, ?full: bool, ?batch_size: ::Integer) -> untyped
 
     # Writes genesis changesets for rows with no history, a batch per changeset.
-    def self?.genesis: (untyped model, batch_size: untyped, actor: untyped) -> untyped
+    def self?.genesis: (untyped model, batch_size: untyped, actor: untyped, ?max_batches: Integer?) -> untyped
 
     def self?.sweep_digests: (untyped model, untyped batch_size) -> untyped
 

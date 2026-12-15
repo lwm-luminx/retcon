@@ -1,0 +1,15 @@
+module Retcon
+  module Progressive
+    extend ActiveSupport::Concern
+
+    STAGES: Array[Symbol]
+    def self.missing_schema: (singleton(ActiveRecord::Base) model) -> Array[String]
+
+    module ClassMethods
+      def progressive_retcon: (?stage: Symbol | String, ?edge: Hash[Symbol, untyped]?) ?{ () -> untyped } -> singleton(ActiveRecord::Base)
+      def retcon_stage: () -> Symbol
+      def retcon_enabled?: () -> bool
+      def retcon_status: () -> Hash[Symbol, untyped]
+    end
+  end
+end

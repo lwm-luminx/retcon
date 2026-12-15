@@ -36,44 +36,25 @@ module Retcon
 
       # The identifying attributes of a triple: { 'item_type' => 'MediaEpisode', 'item_id' => ..., ... }.
       def retcon_identity(subject, predicate, object, discriminator: nil)
-        cols = retcon_triple_columns
-        attrs = end_attributes(cols[:subject], subject).merge(cols[:predicate] => predicate.to_s)
-                                                       .merge(end_attributes(cols[:object], object))
-        attrs[cols[:discriminator]] = discriminator if cols[:discriminator]
-        attrs.to_h { |col, value| [col, type_for_attribute(col).cast(value)] }
+        edges(subject, predicate, discriminator:).identity(object)
       end
 
-      # Makes sure the edge exists with these attributes: updates a live one, revives a removed one (keeping its id
-      # and history), or creates it. Attributes go as a Hash or as keywords. Returns the record.
+      def edges(subject, predicate, discriminator: nil, to: nil)
+        EdgeSet.new(self, subject, predicate, discriminator:, to:)
+      end
+
       def link!(subject, predicate, object, attributes = nil, discriminator: nil, **fields)
-        attributes ||= fields
-        identity = retcon_identity(subject, predicate, object, discriminator:)
-        Context.implicit do
-          record = unscoped.find_by(identity)
-          unless record
-            tomb = retcon_history.tombstone_matching(identity)
-            record = tomb ? retcon_revive!(tomb.record_id) : new(identity)
-          end
-          record.assign_attributes(attributes)
-          record.save! if record.new_record? || record.changed?
-          record
-        end
+        edges(subject, predicate, discriminator:).add!(object, attributes || fields)
       end
+      alias_method :add_edge!, :link!
 
-      # Removes the edge (a tombstone). Returns the removed record, or nil when there was none.
       def unlink!(subject, predicate, object, discriminator: nil)
-        record = unscoped.find_by(retcon_identity(subject, predicate, object, discriminator:))
-        record&.destroy!
+        edges(subject, predicate, discriminator:).remove!(object)
       end
+      alias_method :remove_edge!, :unlink!
 
-      private
-
-      def end_attributes(columns, node)
-        if columns.size == 2
-          { columns[0] => node.class.polymorphic_name, columns[1] => node.id }
-        else
-          { columns[0] => node.respond_to?(:id) ? node.id : node }
-        end
+      def set_edges!(subject, predicate, objects, discriminator: nil, to: nil)
+        edges(subject, predicate, discriminator:, to:).replace!(objects)
       end
     end
   end

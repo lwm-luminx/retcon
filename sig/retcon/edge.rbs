@@ -15,5 +15,35 @@ module Retcon
   # Because removed edges leave the live table, graph_query (and any other reader) walks only live edges.
   module Edge
     extend ActiveSupport::Concern
+
+    module ClassMethods
+      def edges: (untyped subject, untyped predicate, ?discriminator: untyped, ?to: singleton(ActiveRecord::Base)?) -> EdgeSet
+      def link!: (untyped subject, untyped predicate, untyped object, ?untyped attributes, ?discriminator: untyped, **untyped fields) -> ActiveRecord::Base
+      def add_edge!: (untyped subject, untyped predicate, untyped object, ?untyped attributes, ?discriminator: untyped, **untyped fields) -> ActiveRecord::Base
+      def unlink!: (untyped subject, untyped predicate, untyped object, ?discriminator: untyped) -> ActiveRecord::Base?
+      def remove_edge!: (untyped subject, untyped predicate, untyped object, ?discriminator: untyped) -> ActiveRecord::Base?
+      def set_edges!: (untyped subject, untyped predicate, untyped objects, ?discriminator: untyped, ?to: singleton(ActiveRecord::Base)?) -> Array[ActiveRecord::Base]
+    end
+  end
+
+  class EdgeSet
+    def initialize: (singleton(ActiveRecord::Base) model, untyped subject, untyped predicate, ?discriminator: untyped, ?to: singleton(ActiveRecord::Base)?) -> void
+    def identity: (untyped object) -> Hash[String, untyped]
+    def add!: (untyped object, ?untyped attributes) -> ActiveRecord::Base
+    def remove!: (untyped object) -> ActiveRecord::Base?
+    def clear!: () -> Array[ActiveRecord::Base]
+    def replace!: (untyped objects) -> Array[ActiveRecord::Base]
+    def union!: (untyped objects) -> Array[ActiveRecord::Base]
+    def intersection!: (untyped objects) -> Array[ActiveRecord::Base]
+    def difference!: (untyped objects) -> Array[ActiveRecord::Base]
+    def symmetric_difference!: (untyped objects) -> Array[ActiveRecord::Base]
+    def include?: (untyped object) -> bool
+    def subset?: (untyped objects) -> bool
+    def proper_subset?: (untyped objects) -> bool
+    def superset?: (untyped objects) -> bool
+    def proper_superset?: (untyped objects) -> bool
+    def disjoint?: (untyped objects) -> bool
+    def intersect?: (untyped objects) -> bool
+    def same_members?: (untyped objects) -> bool
   end
 end

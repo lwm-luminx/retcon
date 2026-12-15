@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.0 (unreleased)
+
+- `Retcon::Progressive` adds per-model `:off`, `:capture` and `:enforce` stages, a schema and progress report,
+  and `conflict_observed.retcon` notifications. `retcon_genesis!` accepts `max_batches:` and rechecks rows under lock.
+
+- On-demand projections with transactional invalidation, explicit warming and dependency expansion.
+
+- `Retcon::Edge` supports exact replacement with `set_edges!` and scoped set operations through `edges`, including
+  union, intersection, difference, symmetric difference and membership comparisons. `link!` and `unlink!` edit one
+  target each. Passing a collection as a single endpoint or overriding an edge identity raises an argument error.
+
+- `Retcon::Shred.shred_owners(relation, scope:, purpose:)` deletes keys for matching records in one SQL statement.
+- Record purges now invalidate preloaded keys in the current `Shred.cached` block.
+
 ## 0.2.0 (2026-12-11)
 
 - `Retcon::Projection`: declarative persisted projections (`Retcon::Projection::Model` with `watches`, `compute`,
