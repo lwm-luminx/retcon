@@ -25,6 +25,16 @@ RSpec.describe 'Versioned saves' do
     expect(Venue.retcon_config.tracked_fields).not_to include('created_at', 'updated_at', 'events_count', 'id')
   end
 
+  it 'omits a secret from field history and deletion snapshots' do
+    config = Retcon::Config.new(Venue)
+    config.omit(:phone)
+    allow(Venue).to receive(:retcon_config).and_return(config)
+    venue = Venue.create!(name: 'Room', phone: 'temporary')
+    venue.destroy!
+    expect(venue.retcon_versions.pluck(:field)).not_to include('phone')
+    expect(venue.retcon_versions.find_by!(op: 'tombstone').value).not_to have_key('phone')
+  end
+
   it 'groups several saves into one changeset' do
     changeset = Retcon.changeset(actor: alice, message: 'Set up') do
       venue = Venue.create!(name: 'Pony')

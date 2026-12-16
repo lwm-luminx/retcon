@@ -231,6 +231,12 @@ module Retcon
     def ignore(*fields); end
 
     sig { params(fields: T.untyped).returns(T.untyped) }
+    def omit(*fields); end
+
+    sig { params(record: T.untyped).returns(T.untyped) }
+    def snapshot(record); end
+
+    sig { params(fields: T.untyped).returns(T.untyped) }
     def only(*fields); end
 
     sig { params(field: T.untyped, strategy: T.untyped).returns(T.untyped) }
@@ -1240,8 +1246,8 @@ module Retcon
       sig { returns(T.untyped) }
       def key_spec; end
 
-      sig { params(source: T.untyped, key_spec: T.untyped).void }
-      def initialize(source:, key_spec:); end
+      sig { params(source: T.untyped, key_spec: T.untyped, map_keys: T.untyped).void }
+      def initialize(source:, key_spec:, map_keys: nil); end
 
       sig { returns(T.nilable(T.class_of(::ActiveRecord::Base))) }
       def source_model; end
@@ -1330,8 +1336,8 @@ module Retcon
       sig { returns(T::Boolean) }
       def deferred?; end
 
-      sig { params(source: T.untyped, key: T.untyped, blk: T.untyped).returns(T::Array[::Retcon::Projection::Watcher]) }
-      def watches(source, key: T.unsafe(nil), &blk); end
+      sig { params(source: T.untyped, key: T.untyped, map_keys: T.untyped, blk: T.untyped).returns(T::Array[::Retcon::Projection::Watcher]) }
+      def watches(source, key: T.unsafe(nil), map_keys: nil, &blk); end
 
       sig { params(blk: T.untyped).returns(T.untyped) }
       def scopes(&blk); end

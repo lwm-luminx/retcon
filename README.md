@@ -107,3 +107,9 @@ Every project and its docs: <https://lwm-luminx.github.io/>. Built alongside [Au
 ## License
 
 MIT. See [LICENSE.txt](LICENSE.txt).
+
+Projection watchers can translate foreign keys into another table's projection keys in batches.
+For example, `watches Host, key: :series_id, map_keys: ->(ids) { Event.where(series_id: ids).pluck(:id) }`
+maps both sides of a move. Return the complete collection of affected keys.
+Use `omit :secret` in a versioned block to exclude a column from both field versions and deletion snapshots.
+Revival requires a default or a nullable column for omitted values. Existing history needs separate redaction.

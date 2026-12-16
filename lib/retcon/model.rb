@@ -178,7 +178,7 @@ module Retcon
       return yield if retcon_skip? || @retcon_purging
 
       Drift.lock_and_catch_up(self)
-      snapshot = attributes.except(*LIVE_COLUMNS).transform_values { |v| Value.dump(v) }
+      snapshot = self.class.retcon_config.snapshot(self)
       row = { record_id: id, op: 'tombstone', field: nil, value: snapshot, base_seq: retcon_seq_in_database }
       changeset = Context.open.changeset(scope: self.class.retcon_config.scope_for(self))
       result = Context.writing(&)

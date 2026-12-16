@@ -43,6 +43,8 @@ module Retcon
 
     def initialize: (untyped model) -> void
 
+    def omit: (*untyped fields) -> untyped
+    def snapshot: (untyped record) -> Hash[String, untyped]
     def ignore: (*untyped fields) -> untyped
 
     def only: (*untyped fields) -> untyped

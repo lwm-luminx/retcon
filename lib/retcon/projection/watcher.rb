@@ -5,7 +5,31 @@ module Retcon
     # Extracts target projection keys affected when records of a watched source model change, are tombstoned, or are
     # purged by redaction. Inspects captured pre-purge attributes, live rows, field history and tombstone snapshots so
     # moves (e.g. an Event moving from venue A to venue B) refresh both the old and new keys.
-    Watcher = Data.define(:source, :key_spec) do
+    Watcher = Data.define(:source, :key_spec, :map_keys) do
+      def initialize(source:, key_spec:, map_keys: nil)
+        raise ArgumentError, 'map_keys must be callable' if map_keys && !map_keys.respond_to?(:call)
+
+        super
+      end
+
+      # Map the complete set of previous and current foreign keys together. A parent id is
+      # never itself a projection id, even if the tables happen to use overlapping keys.
+      def keys_for(record_ids, composite: false, captured: [])
+        keys = source_keys(record_ids, composite: composite && !map_keys, captured:)
+        mapped(keys)
+      end
+
+      def all_keys(composite: false)
+        mapped(all_source_keys(composite: composite && !map_keys))
+      end
+
+      def mapped(keys)
+        return keys unless map_keys && keys.any?
+
+        map_keys.call(keys.uniq).to_a.compact.uniq
+      end
+      private :mapped
+
       def source_model
         return source if source.is_a?(Class)
 
@@ -15,7 +39,9 @@ module Retcon
 
       def source_name = source.is_a?(Class) ? (source.name || source.table_name) : source.to_s
 
-      def keys_for(record_ids, composite: false, captured: [])
+      private
+
+      def source_keys(record_ids, composite:, captured:)
         model = source_model
         return [] if model.nil? || (record_ids.empty? && captured.empty?)
 
@@ -27,7 +53,7 @@ module Retcon
         end
       end
 
-      def all_keys(composite: false)
+      def all_source_keys(composite:)
         model = source_model
         return [] unless model
 
@@ -44,8 +70,6 @@ module Retcon
         else []
         end
       end
-
-      private
 
       def column_keys(model, record_ids, col, composite:, captured:)
         if !composite && (col == 'id' || col == model.primary_key)

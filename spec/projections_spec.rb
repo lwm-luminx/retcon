@@ -6,6 +6,19 @@ RSpec.describe 'Declarative persisted projections and computed columns' do
   let(:alice) { Retcon::Actor.named('user', 'alice') }
   let(:staff) { Retcon::Actor.named('user', 'staff') }
 
+  after do
+    Retcon::Projection.models.delete('VenueCardSpec')
+    Retcon::Projection.models.delete('AudiencePostStatSpec')
+  end
+
+  it 'maps old and new owner ids in one batch without emitting those ids as projection keys' do
+    watcher = Retcon::Projection::Watcher.new(source: Venue, key_spec: :id,
+                                              map_keys: ->(ids) { [ids.sum, ids.sum] })
+    expect(watcher.keys_for([1, 2], captured: [{ 'id' => 3 }])).to eq([6])
+    expect(watcher.keys_for([])).to eq([])
+    expect(watcher.all_keys).to eq([])
+  end
+
   def build_venue_card_class(mode: :sync, backup: true)
     Class.new(ActiveRecord::Base) do
       self.table_name = 'venue_cards'
@@ -52,11 +65,6 @@ RSpec.describe 'Declarative persisted projections and computed columns' do
         end
       end
     end
-  end
-
-  after do
-    Retcon::Projection.models.delete('VenueCardSpec')
-    Retcon::Projection.models.delete('AudiencePostStatSpec')
   end
 
   describe 'on-demand projections' do

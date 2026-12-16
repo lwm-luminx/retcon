@@ -34,6 +34,17 @@ module Retcon
 
     def ignore(*fields) = @ignored.concat(fields.map(&:to_s))
 
+    # Keep secrets out of both field versions and deletion snapshots. Omitted columns must
+    # be nullable or have defaults if records may be revived.
+    def omit(*fields)
+      ignore(*fields)
+      @omitted = Array(@omitted) | fields.map(&:to_s)
+    end
+
+    def snapshot(record)
+      record.attributes.except(*LIVE_COLUMNS, *Array(@omitted)).transform_values { |v| Value.dump(v) }
+    end
+
     def only(*fields)
       @only = fields.map(&:to_s)
     end

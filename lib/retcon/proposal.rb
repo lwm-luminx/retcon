@@ -198,7 +198,7 @@ module Retcon
     # Deletes the live row and keeps it, as it is now, in the tombstone row's snapshot.
     def apply_tombstone(model, record_id, tombstone)
       record = model.unscoped.find_by(model.primary_key => record_id)
-      snapshot = record ? record.attributes.except(*LIVE_COLUMNS).transform_values { |v| Value.dump(v) } : {}
+      snapshot = record ? model.retcon_config.snapshot(record) : {}
       Projection.delete(model, record_id)
       model.retcon_history.where(id: tombstone.id).update_all(value: snapshot)
     end

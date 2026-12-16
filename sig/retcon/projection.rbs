@@ -6,7 +6,7 @@ module Retcon
       attr_reader source: untyped
       attr_reader key_spec: untyped
 
-      def initialize: (source: untyped, key_spec: untyped) -> void
+      def initialize: (source: untyped, key_spec: untyped, ?map_keys: untyped) -> void
       def source_model: () -> singleton(ActiveRecord::Base)?
       def source_name: () -> String
       def keys_for: (Array[untyped] record_ids, ?composite: bool, ?captured: Array[Hash[String, untyped]]) -> Array[untyped]
@@ -57,7 +57,7 @@ module Retcon
       def sync?: () -> bool
       def on_demand?: () -> bool
       def deferred?: () -> bool
-      def watches: (untyped source, ?key: untyped) ?{ (Hash[String, untyped]) -> untyped } -> Array[Watcher]
+      def watches: (untyped source, ?key: untyped, ?map_keys: untyped) ?{ (Hash[String, untyped]) -> untyped } -> Array[Watcher]
       def scopes: () { () -> untyped } -> untyped
       def expand_keys: () { (Array[untyped]) -> Array[untyped] } -> untyped
       def affected_keys: (Array[untyped] keys) -> Array[untyped]

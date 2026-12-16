@@ -112,7 +112,7 @@ module Retcon
 
     def tombstone(model, record_id, changeset)
       record = model.unscoped.find(record_id)
-      snapshot = record.attributes.except(*LIVE_COLUMNS).transform_values { |v| Value.dump(v) }
+      snapshot = model.retcon_config.snapshot(record)
       Projection.delete(model, record_id)
       model.retcon_history.write(changeset, [{ record_id:, op: 'tombstone', field: nil, value: snapshot,
                                                base_seq: record.retcon_seq }], applied: true)

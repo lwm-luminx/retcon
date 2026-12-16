@@ -61,8 +61,8 @@ module Retcon
 
       def deferred? = @mode == :deferred
 
-      def watches(source, key: :id, &block)
-        @watchers << Watcher.new(source:, key_spec: block || key)
+      def watches(source, key: :id, map_keys: nil, &block)
+        @watchers << Watcher.new(source:, key_spec: block || key, map_keys:)
       end
 
       def scopes(&block)
