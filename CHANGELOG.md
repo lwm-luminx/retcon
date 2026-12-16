@@ -1,10 +1,8 @@
 # Changelog
 
-## 0.3.1 (unreleased)
+## 1.0.0 (2026-12-15)
 
 - Batch-map previous and current projection watcher keys with `map_keys:`. Use `omit` to exclude sensitive columns from field history and tombstones.
-
-## 0.3.0 (unreleased)
 
 - `Retcon::Progressive` adds per-model `:off`, `:capture` and `:enforce` stages, a schema and progress report,
   and `conflict_observed.retcon` notifications. `retcon_genesis!` accepts `max_batches:` and rechecks rows under lock.
